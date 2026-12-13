@@ -1,6 +1,6 @@
 local g = getgenv and getgenv() or _G
 local is_reboot = false
-local ver = "3.3"
+local ver = "3.4"
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
 	is_reboot = true
@@ -79,66 +79,6 @@ end
 
 g.cl_sys = {}
 
-local g = getgenv and getgenv() or _G
-
-if g.cl_sys and type(g.cl_sys.exit) == "function" then
-	pcall(function()
-		g.cl_sys.exit()
-	end)
-end
-
-local cfgfile = "crimson_lib_cfg.json"
-local http = game:GetService("HttpService")
-
-local function savecfg(tbl)
-	if not writefile or not tbl then
-		return
-	end
-	pcall(function()
-		writefile(cfgfile, http:JSONEncode(tbl))
-	end)
-end
-
-local function loadcfg(base)
-	if not isfile or not readfile then
-		return
-	end
-	pcall(function()
-		if isfile(cfgfile) then
-			local raw = readfile(cfgfile)
-			local decoded = http:JSONDecode(raw)
-			if type(decoded) == "table" then
-				for k, v in pairs(decoded) do
-					if base[k] ~= nil and type(v) == type(base[k]) then
-						base[k] = v
-					end
-				end
-			end
-		end
-	end)
-end
-
-local qtp = queue_on_teleport or (syn and syn.queue_on_teleport) or queueonteleport
-if qtp then
-	pcall(function()
-		qtp([[
-			local g = getgenv and getgenv() or _G
-			if not g.cl_queued then
-				g.cl_queued = true
-				task.delay(1, function()
-					g.cl_queued = false
-					local src = g.cl_src
-					if src then
-						loadstring(src)()
-					end
-				end)
-			end
-		]])
-	end)
-end
-
-g.cl_sys = {}
-
 local players = game:GetService("Players")
 local runservice = game:GetService("RunService")
 local userinput = game:GetService("UserInputService")
@@ -176,6 +116,12 @@ local scripts = {
 	["Kron Hub (Lumber Tycoon 2)"] = "https://rawscripts.net/raw/Lumber-Tycoon-2-Kron-Hub-20796",
 	["vortex script (Lucky Block Battleground)"] = "https://raw.githubusercontent.com/vortex-script/Lucky-Block-BattleGround-script/main/Main.lua"
 }
+
+local gamemodules = {
+	[86164638330564] = "https://raw.githubusercontent.com/yaetheris/_cnlib/main/games/86164638330564.lua",
+}
+
+local activegameurl = gamemodules[game.PlaceId] or gamemodules[game.GameId]
 
 local settings = {
 	walkspeed = 16,
@@ -705,8 +651,13 @@ end
 
 makecategory("home", 84, 170940873)
 makecategory("player", 132, 81489458260315)
-makecategory("scripts", 180, 130521044774541)
-makecategory("settings", 228, 7059346373)
+makecategory("scripts", 180, 77860784119644)
+if activegameurl then
+	makecategory("game", 228, 16538185173)
+	makecategory("settings", 276, 7059346373)
+else
+	makecategory("settings", 228, 7059346373)
+end
 
 local function makecard(parent, name, x, y, cardwidth, cardheight)
 	local card = create("Frame", {
@@ -1079,7 +1030,6 @@ table.insert(updaters, function(delta)
 		updatestats(fps)
 	end
 end)
-
 end
 
 local starthumanoid = humanoid()
@@ -1093,7 +1043,6 @@ if workspace.CurrentCamera then
 end
 settings.cameradistance = math.min(math.floor(player.CameraMaxZoomDistance + 0.5), 200)
 
--- guarda os valores originais pro "reset all settings"
 local defaults = {}
 for key, value in pairs(settings) do
 	defaults[key] = value
@@ -1285,6 +1234,73 @@ for index, name in ipairs(scriptnames) do
 	end)
 end
 
+if activegameurl then
+	local gamescroll = makescroll("game")
+	pages.game = gamescroll
+
+	local gameapi = {
+		parent = gamescroll,
+		player = player,
+		connections = connections,
+		updaters = updaters,
+		placeid = game.PlaceId,
+		gameid = game.GameId,
+		header = function(text, order)
+			return makeheader(gamescroll, text, order or 1)
+		end,
+		button = function(text, order, fn)
+			local b = makebutton(gamescroll, text, order or 2)
+			if fn then
+				b.MouseButton1Click:Connect(function()
+					playclick()
+					fn()
+				end)
+			end
+			return b
+		end,
+		toggle = function(name, order, start, fn)
+			return maketoggle(gamescroll, name, order or 3, start or false, function(state)
+				playclick()
+				if fn then
+					fn(state)
+				end
+			end)
+		end,
+		slider = function(name, order, minv, maxv, start, step, fmt, fn)
+			return makeslider(gamescroll, name, order or 4, minv, maxv, start, step or 1, fmt, fn or function() end)
+		end,
+		box = function(name, order, start, placeholder, fn)
+			return makebox(gamescroll, name, order or 5, start or "", placeholder or "", fn or function() end)
+		end,
+	}
+
+	makeheader(gamescroll, "module", 0)
+	local statusbtn = makebutton(gamescroll, "status: loading game module...", 1)
+
+	task.spawn(function()
+		local ok, raw = pcall(function()
+			return game:HttpGet(activegameurl, true)
+		end)
+		if ok and type(raw) == "string" and #raw > 0 then
+			local fn, err = loadstring(raw)
+			if fn then
+				local rok, rerr = pcall(fn, gameapi)
+				if rok then
+					statusbtn.Text = "status: loaded (" .. tostring(game.PlaceId) .. ")"
+				else
+					statusbtn.Text = "status: runtime error"
+					warn("[crimson lib] game module error: " .. tostring(rerr))
+				end
+			else
+				statusbtn.Text = "status: compile error"
+				warn("[crimson lib] game compile error: " .. tostring(err))
+			end
+		else
+			statusbtn.Text = "status: failed to fetch module"
+		end
+	end)
+end
+
 local settingsscroll = makescroll("settings")
 pages.settings = settingsscroll
 
@@ -1374,7 +1390,6 @@ local hidetoggle = maketoggle(settingsscroll, "hide open button", 12, settings.h
 	savecfg(settings)
 end)
 
--- true = esconde o aviso de "gameplay paused"
 local function setgameplaypaused(state)
 	settings.gameplaypaused = state
 	pcall(function()
@@ -1849,7 +1864,6 @@ local function stephole(delta)
 	end
 end
 
--- ===================== AURORA =====================
 local auroracolumns = 45
 local aurorastrips = {}
 local aurorastars = {}
@@ -1930,7 +1944,6 @@ local function stepaurora(delta)
 	end
 end
 
--- ===================== VISUALIZER =====================
 local vizbars = 48
 local vizmodes = {"bars", "mirror", "radial", "wave"}
 local vizx0 = 190
@@ -1975,7 +1988,6 @@ local function stopmusic()
 	end
 end
 
--- id vazio ou 0 = para a musica
 local function playmusic()
 	local id = tostring(settings.vizid or ""):match("%d+")
 	if not id or tonumber(id) == 0 then
@@ -2031,7 +2043,6 @@ local function setupviz()
 	playmusic()
 end
 
--- le o espectro e agrupa em bandas (escala log, graves ocupam mais espaco)
 local function readbands()
 	if not analyzer then
 		return 0
@@ -2260,7 +2271,6 @@ local firesizeslider = makeslider(settingsscroll, "fire size", 23, 0.5, 3, setti
 end)
 firesizeslider.row.Visible = false
 
--- configs do tema visualizer
 local vizidbox = makebox(settingsscroll, "audio id (empty or 0 = stop)", 24, settings.vizid, "paste an audio id", function(text)
 	settings.vizid = text:match("%d+") or ""
 	if settings.theme == "visualizer" then
@@ -2394,7 +2404,6 @@ themebutton.MouseButton1Click:Connect(function()
 	end
 end)
 
--- ===================== BOTAO DE ABRIR (quadrado arredondado) =====================
 holder = create("Frame", {
 	Name = "toggle",
 	Size = UDim2.fromOffset(46, 46),
