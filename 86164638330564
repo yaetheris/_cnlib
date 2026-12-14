@@ -301,74 +301,109 @@ api.toggle("auto farm", nextord(), false, setfarm)
 api.toggle("long touch reach", nextord(), false, setreach)
 
 api.header("troll target", nextord())
+local tweenservice = game:GetService("TweenService")
+
+local accentcolor = api.accent or Color3.fromRGB(52, 92, 210)
+local basecolor = Color3.fromRGB(36, 36, 42)
+
+local function makeplayercontainer(order, height)
+	local container = Instance.new("Frame")
+	container.Name = "player_container"
+	container.Size = UDim2.new(1, 0, 0, height)
+	container.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+	container.BorderSizePixel = 0
+	container.LayoutOrder = order
+	container.Parent = api.parent
+	Instance.new("UICorner", container).CornerRadius = UDim.new(0, 6)
+
+	local scroll = Instance.new("ScrollingFrame")
+	scroll.Name = "scroll"
+	scroll.Size = UDim2.new(1, -8, 1, -8)
+	scroll.Position = UDim2.fromOffset(4, 4)
+	scroll.BackgroundTransparency = 1
+	scroll.BorderSizePixel = 0
+	scroll.ScrollBarThickness = 3
+	scroll.ScrollBarImageColor3 = accentcolor
+	scroll.CanvasSize = UDim2.new()
+	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	scroll.Parent = container
+
+	local layout = Instance.new("UIListLayout", scroll)
+	layout.Padding = UDim.new(0, 4)
+	layout.SortOrder = Enum.SortOrder.LayoutOrder
+
+	local items = {}
+	local selected
+
+	local function refresh()
+		for key, item in pairs(items) do
+			local ison = tostring(key) == tostring(selected)
+			tweenservice:Create(item.button, TweenInfo.new(0.15), {
+				BackgroundColor3 = ison and accentcolor or basecolor,
+			}):Play()
+		end
+	end
+
+	local function additem(key, label, itemorder, onselect)
+		local button = Instance.new("TextButton")
+		button.Name = tostring(key)
+		button.Size = UDim2.new(1, 0, 0, 26)
+		button.BackgroundColor3 = basecolor
+		button.BorderSizePixel = 0
+		button.AutoButtonColor = false
+		button.Font = Enum.Font.GothamMedium
+		button.TextSize = 12
+		button.TextColor3 = Color3.fromRGB(230, 230, 236)
+		button.Text = label
+		button.LayoutOrder = itemorder
+		button.Parent = scroll
+		Instance.new("UICorner", button).CornerRadius = UDim.new(0, 5)
+
+		items[key] = {button = button}
+
+		button.MouseButton1Click:Connect(function()
+			selected = key
+			refresh()
+			onselect(key)
+		end)
+	end
+
+	local function clear()
+		for key, item in pairs(items) do
+			item.button:Destroy()
+			items[key] = nil
+		end
+	end
+
+	local function select(key)
+		selected = key
+		refresh()
+	end
+
+	return {additem = additem, clear = clear, select = select}
+end
+
 local tstatus = api.button("target: all", nextord(), function()
 end)
 
-local pbox = Instance.new("ScrollingFrame")
-pbox.Name = "player_container"
-pbox.Size = UDim2.new(1, 0, 0, 96)
-pbox.LayoutOrder = nextord()
-pbox.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
-pbox.BorderSizePixel = 0
-pbox.ScrollBarThickness = 3
-pbox.CanvasSize = UDim2.new()
-pbox.AutomaticCanvasSize = Enum.AutomaticSize.Y
-pbox.Parent = api.parent
-Instance.new("UICorner", pbox).CornerRadius = UDim.new(0, 6)
-local play = Instance.new("UIListLayout", pbox)
-play.Padding = UDim.new(0, 3)
-local ppad = Instance.new("UIPadding", pbox)
-ppad.PaddingTop = UDim.new(0, 4)
-ppad.PaddingBottom = UDim.new(0, 4)
-ppad.PaddingLeft = UDim.new(0, 4)
-ppad.PaddingRight = UDim.new(0, 4)
-
-local pbtns = {}
+local playercontainer = makeplayercontainer(nextord(), 96)
 
 local function settarget(val, tag)
 	curtarget = val
 	tstatus.Text = "target: " .. tag
-	for k, btn in pairs(pbtns) do
-		local act = tostring(k) == tostring(val)
-		btn.BackgroundColor3 = act and Color3.fromRGB(52, 92, 210) or Color3.fromRGB(36, 36, 42)
-	end
+	playercontainer.select(val)
 end
 
 local function rebuildpbox()
-	for _, ch in ipairs(pbox:GetChildren()) do
-		if ch:IsA("TextButton") then
-			ch:Destroy()
-		end
-	end
-	table.clear(pbtns)
+	playercontainer.clear()
 
-	local allb = Instance.new("TextButton")
-	allb.Size = UDim2.new(1, 0, 0, 24)
-	allb.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-	allb.Text = "all"
-	allb.TextColor3 = Color3.fromRGB(255, 255, 255)
-	allb.Font = Enum.Font.GothamBold
-	allb.TextSize = 11
-	allb.Parent = pbox
-	Instance.new("UICorner", allb).CornerRadius = UDim.new(0, 5)
-	pbtns.all = allb
-	allb.MouseButton1Click:Connect(function()
+	playercontainer.additem("all", "all", 0, function()
 		settarget("all", "all")
 	end)
 
-	for _, p in ipairs(plrs:GetPlayers()) do
+	for index, p in ipairs(plrs:GetPlayers()) do
 		if p ~= lp then
-			local pb = Instance.new("TextButton")
-			pb.Size = UDim2.new(1, 0, 0, 24)
-			pb.BackgroundColor3 = Color3.fromRGB(36, 36, 42)
-			pb.Text = p.Name
-			pb.TextColor3 = Color3.fromRGB(230, 230, 236)
-			pb.Font = Enum.Font.GothamMedium
-			pb.TextSize = 11
-			pb.Parent = pbox
-			Instance.new("UICorner", pb).CornerRadius = UDim.new(0, 5)
-			pbtns[p] = pb
-			pb.MouseButton1Click:Connect(function()
+			playercontainer.additem(p, p.Name, index, function()
 				settarget(p, p.Name)
 			end)
 		end
