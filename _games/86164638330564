@@ -284,10 +284,12 @@ local function makecantouchguard(matcher)
 end
 
 local killbrickguard = makecantouchguard(function(inst)
-	return inst:IsA("BasePart")
-		and inst.Material == Enum.Material.Neon
-		and nearcolor(inst.Color, 255, 0, 0)
-		and infolder(inst)
+	if not inst:IsA("BasePart") then
+		return false
+	end
+	local isneonred = inst.Material == Enum.Material.Neon and nearcolor(inst.Color, 255, 0, 0, 8)
+	local hastouch = inst:FindFirstChildWhichIsA("TouchTransmitter") ~= nil
+	return isneonred or (hastouch and inst.Name == "Part" and nearcolor(inst.Color, 255, 0, 0, 8))
 end)
 
 local voidbrickguard = makecantouchguard(function(inst)
