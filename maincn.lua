@@ -1,6 +1,6 @@
 local g = getgenv and getgenv() or _G
 local is_reboot = false
-local ver = "3.5"
+local ver = "3.6"
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
 	is_reboot = true
@@ -110,15 +110,19 @@ local offcolor = Color3.fromRGB(45, 45, 45)
 
 local scripts = {
 	["Infinite Yield"] = "https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source",
+	["Dex Explorer"] = "https://raw.githubusercontent.com/infyiff/backup/refs/heads/main/dexplusplus.lua"
+	["Moondex"] = "https://raw.githubusercontent.com/infyiff/backup/main/dex.lua"
+	["Audio Logger"] = "https://raw.githubusercontent.com/infyiff/backup/main/audiologger.lua"
+	["Animation Logger"] = "https://raw.githubusercontent.com/infyiff/backup/refs/heads/main/animationlogger.lua"
 	["Product faker 2.0"] = "https://loadstring.net/raw/Va8W0lE1PS",
 	["Fly R15"] = "https://raw.githubusercontent.com/396abc/Script/refs/heads/main/FlyR15.lua",
 	["The Creature R15"] = "https://raw.githubusercontent.com/hotdogbr/sabonetegravido/main/tcr15",
 	["Kron Hub (Lumber Tycoon 2)"] = "https://rawscripts.net/raw/Lumber-Tycoon-2-Kron-Hub-20796",
-	["vortex script (Lucky Block Battleground)"] = "https://raw.githubusercontent.com/vortex-script/Lucky-Block-BattleGround-script/main/Main.lua"
 }
 
 local gamemodules = {
 	[86164638330564] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/86164638330564",
+	[92432535588391] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/92432535588391",
 }
 
 local activegameurl = gamemodules[game.PlaceId] or gamemodules[game.GameId]
