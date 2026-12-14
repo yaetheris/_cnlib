@@ -92,7 +92,7 @@ local function runact(key)
 			if p ~= lp then
 				setspec(p.Name)
 				firepid(singleid)
-				task.wait(0.14)
+				task.wait(0.05)
 			end
 		end
 		return
@@ -226,38 +226,99 @@ end
 
 local reachon = false
 local reachconn = nil
+local reachinterval = 0.1
+local toolparts = {}
+local othercache = {}
+
+local function cachetool(tool)
+	local parts = {}
+	for _, d in ipairs(tool:GetDescendants()) do
+		if d:IsA("BasePart") then
+			table.insert(parts, d)
+		end
+	end
+	toolparts[tool] = parts
+end
+
+local function hookcharacter(character)
+	table.clear(toolparts)
+	for _, item in ipairs(character:GetChildren()) do
+		if item:IsA("Tool") then
+			cachetool(item)
+		end
+	end
+	table.insert(api.connections, character.ChildAdded:Connect(function(item)
+		if item:IsA("Tool") then
+			cachetool(item)
+		end
+	end))
+	table.insert(api.connections, character.ChildRemoved:Connect(function(item)
+		if item:IsA("Tool") then
+			toolparts[item] = nil
+		end
+	end))
+end
+
+if lp.Character then
+	hookcharacter(lp.Character)
+end
+table.insert(api.connections, lp.CharacterAdded:Connect(hookcharacter))
 
 local function gettoolparts()
 	local out = {}
-	local ch = lp.Character
-	if not ch then
-		return out
-	end
-	for _, item in ipairs(ch:GetChildren()) do
-		if item:IsA("Tool") then
-			for _, d in ipairs(item:GetDescendants()) do
-				if d:IsA("BasePart") then
-					table.insert(out, d)
-				end
-			end
+	for _, parts in pairs(toolparts) do
+		for _, part in ipairs(parts) do
+			table.insert(out, part)
 		end
 	end
 	return out
 end
 
+local function cacheplayerparts(p)
+	local character = p.Character
+	if not character then
+		othercache[p] = nil
+		return
+	end
+	local parts = {}
+	for _, d in ipairs(character:GetDescendants()) do
+		if d:IsA("BasePart") then
+			table.insert(parts, d)
+		end
+	end
+	othercache[p] = parts
+end
+
+local function hookplayer(p)
+	if p == lp then
+		return
+	end
+	cacheplayerparts(p)
+	table.insert(api.connections, p.CharacterAdded:Connect(function()
+		task.wait(0.5)
+		cacheplayerparts(p)
+	end))
+end
+
+for _, p in ipairs(plrs:GetPlayers()) do
+	hookplayer(p)
+end
+table.insert(api.connections, plrs.PlayerAdded:Connect(hookplayer))
+table.insert(api.connections, plrs.PlayerRemoving:Connect(function(p)
+	othercache[p] = nil
+end))
+
 local function touchall(parts)
 	if typeof(firetouchinterest) ~= "function" then
 		return
 	end
-	for _, p in ipairs(plrs:GetPlayers()) do
-		if p ~= lp and p.Character then
-			for _, bp in ipairs(p.Character:GetDescendants()) do
-				if bp:IsA("BasePart") then
-					for _, tp in ipairs(parts) do
-						if tp.Parent then
-							pcall(firetouchinterest, tp, bp, 0)
-							pcall(firetouchinterest, tp, bp, 1)
-						end
+	for _, bodyparts in pairs(othercache) do
+		for _, bp in ipairs(bodyparts) do
+			if bp.Parent then
+				for _, tp in ipairs(parts) do
+					if tp.Parent then
+						pcall(firetouchinterest, tp, bp, 0)
+						pcall(firetouchinterest, tp, bp, 1)
 					end
 				end
 			end
@@ -272,10 +333,16 @@ local function setreach(state)
 		reachconn = nil
 	end
 	if state then
-		reachconn = rns.Heartbeat:Connect(function()
+		local timer = 0
+		reachconn = rns.Heartbeat:Connect(function(delta)
 			if not reachon then
 				return
 			end
+			timer = timer + delta
+			if timer < reachinterval then
+				return
+			end
+			timer = 0
 			local parts = gettoolparts()
 			if #parts > 0 then
 				touchall(parts)
