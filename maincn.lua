@@ -110,10 +110,10 @@ local offcolor = Color3.fromRGB(45, 45, 45)
 
 local scripts = {
 	["Infinite Yield"] = "https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source",
-	["Dex Explorer"] = "https://raw.githubusercontent.com/infyiff/backup/refs/heads/main/dexplusplus.lua"
-	["Moondex"] = "https://raw.githubusercontent.com/infyiff/backup/main/dex.lua"
-	["Audio Logger"] = "https://raw.githubusercontent.com/infyiff/backup/main/audiologger.lua"
-	["Animation Logger"] = "https://raw.githubusercontent.com/infyiff/backup/refs/heads/main/animationlogger.lua"
+	["Dex Explorer"] = "https://raw.githubusercontent.com/infyiff/backup/refs/heads/main/dexplusplus.lua",
+	["Moondex"] = "https://raw.githubusercontent.com/infyiff/backup/main/dex.lua",
+	["Audio Logger"] = "https://raw.githubusercontent.com/infyiff/backup/main/audiologger.lua",
+	["Animation Logger"] = "https://raw.githubusercontent.com/infyiff/backup/refs/heads/main/animationlogger.lua",
 	["Product faker 2.0"] = "https://loadstring.net/raw/Va8W0lE1PS",
 	["Fly R15"] = "https://raw.githubusercontent.com/396abc/Script/refs/heads/main/FlyR15.lua",
 	["The Creature R15"] = "https://raw.githubusercontent.com/hotdogbr/sabonetegravido/main/tcr15",
