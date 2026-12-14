@@ -118,7 +118,7 @@ local scripts = {
 }
 
 local gamemodules = {
-	[86164638330564] = "https://raw.githubusercontent.com/yaetheris/_cnlib/main/games/86164638330564.lua",
+	[86164638330564] = "https://github.com/yaetheris/_cnlib/raw/refs/heads/main/86164638330564",
 }
 
 local activegameurl = gamemodules[game.PlaceId] or gamemodules[game.GameId]
