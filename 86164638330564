@@ -235,54 +235,16 @@ local function nearcolor(color, r, g, b, tol)
 		and math.abs(math.floor(color.B * 255 + 0.5) - b) <= tol
 end
 
-local function makecantouchguard(matcher)
-	local parts = {}
-	local active = false
-
-	local function track(part)
-		if parts[part] ~= nil then
-			return
-		end
-		parts[part] = part.CanTouch
-		if active then
-			part.CanTouch = false
-		end
-		table.insert(api.connections, part.AncestryChanged:Connect(function(_, parent)
-			if not parent then
-				parts[part] = nil
-			end
-		end))
-	end
-
-	for _, d in ipairs(workspace:GetDescendants()) do
-		if matcher(d) then
-			track(d)
-		end
-	end
-
-	table.insert(api.connections, workspace.DescendantAdded:Connect(function(d)
-		if matcher(d) then
-			track(d)
-		end
-	end))
-
-	local function set(state)
-		active = state
-		for part, original in pairs(parts) do
-			if part.Parent then
-				part.CanTouch = state and false or original
-			end
-		end
-	end
-
-	return {set = set}
+local function infolder(inst)
+	local folder = workspace:FindFirstChild("Folder")
+	return folder ~= nil and inst:IsDescendantOf(folder)
 end
 
 local killbrickguard = makecantouchguard(function(inst)
 	return inst:IsA("BasePart")
 		and inst.Material == Enum.Material.Neon
 		and nearcolor(inst.Color, 255, 0, 0)
-		and inst:FindFirstChild("TouchInterest") ~= nil
+		and infolder(inst)
 end)
 
 local voidbrickguard = makecantouchguard(function(inst)
@@ -290,7 +252,7 @@ local voidbrickguard = makecantouchguard(function(inst)
 		and inst.Name == "Part"
 		and inst.Material == Enum.Material.Plastic
 		and nearcolor(inst.Color, 33, 84, 185)
-		and inst:FindFirstChild("TouchInterest") ~= nil
+		and infolder(inst)
 end)
 
 local function cachetool(tool)
