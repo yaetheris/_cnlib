@@ -92,7 +92,7 @@ local function runact(key)
 			if p ~= lp then
 				setspec(p.Name)
 				firepid(singleid)
-				task.wait(0.05)
+				task.wait(0.01)
 			end
 		end
 		return
