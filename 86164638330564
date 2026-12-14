@@ -306,31 +306,40 @@ local tweenservice = game:GetService("TweenService")
 local accentcolor = api.accent or Color3.fromRGB(52, 92, 210)
 local basecolor = Color3.fromRGB(36, 36, 42)
 
+local tweenservice = api.tween
+local create = api.create
+local paint = api.paint
+local roundable = api.roundable
+local accent = api.accent
+
 local function makeplayercontainer(order, height)
-	local container = Instance.new("Frame")
-	container.Name = "player_container"
-	container.Size = UDim2.new(1, 0, 0, height)
-	container.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
-	container.BorderSizePixel = 0
-	container.LayoutOrder = order
-	container.Parent = api.parent
-	Instance.new("UICorner", container).CornerRadius = UDim.new(0, 6)
+	local container = create("Frame", {
+		Name = "player_container",
+		Size = UDim2.new(1, 0, 0, height),
+		BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+		BackgroundTransparency = 0.5,
+		BorderSizePixel = 0,
+		LayoutOrder = order,
+	}, api.parent)
+	roundable(container, 8)
 
-	local scroll = Instance.new("ScrollingFrame")
-	scroll.Name = "scroll"
-	scroll.Size = UDim2.new(1, -8, 1, -8)
-	scroll.Position = UDim2.fromOffset(4, 4)
-	scroll.BackgroundTransparency = 1
-	scroll.BorderSizePixel = 0
-	scroll.ScrollBarThickness = 3
-	scroll.ScrollBarImageColor3 = accentcolor
-	scroll.CanvasSize = UDim2.new()
-	scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-	scroll.Parent = container
+	local line = create("Frame", {Name = "line", Size = UDim2.new(0, 3, 1, 0), BorderSizePixel = 0}, container)
+	paint(line, "BackgroundColor3", "primary", 0)
+	accent(line, 0)
 
-	local layout = Instance.new("UIListLayout", scroll)
-	layout.Padding = UDim.new(0, 4)
-	layout.SortOrder = Enum.SortOrder.LayoutOrder
+	local scroll = create("ScrollingFrame", {
+		Name = "scroll",
+		Size = UDim2.new(1, -16, 1, -8),
+		Position = UDim2.fromOffset(12, 4),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 3,
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+	}, container)
+	paint(scroll, "ScrollBarImageColor3", "primary", 0)
+
+	create("UIListLayout", {Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder}, scroll)
 
 	local items = {}
 	local selected
@@ -338,28 +347,36 @@ local function makeplayercontainer(order, height)
 	local function refresh()
 		for key, item in pairs(items) do
 			local ison = tostring(key) == tostring(selected)
-			tweenservice:Create(item.button, TweenInfo.new(0.15), {
-				BackgroundColor3 = ison and accentcolor or basecolor,
-			}):Play()
+			tweenservice:Create(item.stroke, TweenInfo.new(0.15), {Transparency = ison and 0 or 0.85}):Play()
+			tweenservice:Create(item.button, TweenInfo.new(0.15), {BackgroundTransparency = ison and 0.3 or 0.6}):Play()
 		end
 	end
 
 	local function additem(key, label, itemorder, onselect)
-		local button = Instance.new("TextButton")
-		button.Name = tostring(key)
-		button.Size = UDim2.new(1, 0, 0, 26)
-		button.BackgroundColor3 = basecolor
-		button.BorderSizePixel = 0
-		button.AutoButtonColor = false
-		button.Font = Enum.Font.GothamMedium
-		button.TextSize = 12
-		button.TextColor3 = Color3.fromRGB(230, 230, 236)
-		button.Text = label
-		button.LayoutOrder = itemorder
-		button.Parent = scroll
-		Instance.new("UICorner", button).CornerRadius = UDim.new(0, 5)
+		local button = create("TextButton", {
+			Name = tostring(key),
+			Size = UDim2.new(1, 0, 0, 28),
+			BackgroundColor3 = Color3.fromRGB(0, 0, 0),
+			BackgroundTransparency = 0.6,
+			BorderSizePixel = 0,
+			AutoButtonColor = false,
+			Font = Enum.Font.GothamMedium,
+			TextSize = 12,
+			TextColor3 = Color3.fromRGB(230, 230, 236),
+			Text = label,
+			LayoutOrder = itemorder,
+		}, scroll)
+		roundable(button, 6)
+		create("UIPadding", {PaddingLeft = UDim.new(0, 10)}, button)
 
-		items[key] = {button = button}
+		local stroke = create("UIStroke", {
+			Thickness = 1,
+			Transparency = 0.85,
+			ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
+		}, button)
+		paint(stroke, "Color", "primary", 0.2)
+
+		items[key] = {button = button, stroke = stroke}
 
 		button.MouseButton1Click:Connect(function()
 			selected = key
