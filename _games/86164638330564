@@ -228,78 +228,6 @@ local function setfarm(state)
 	end)
 end
 
-local function nearcolor(color, r, g, b, tol)
-	tol = tol or 2
-	return math.abs(math.floor(color.R * 255 + 0.5) - r) <= tol
-		and math.abs(math.floor(color.G * 255 + 0.5) - g) <= tol
-		and math.abs(math.floor(color.B * 255 + 0.5) - b) <= tol
-end
-
-local function infolder(inst)
-	local folder = workspace:FindFirstChild("Folder")
-	return folder ~= nil and inst:IsDescendantOf(folder)
-end
-
-local function makecantouchguard(matcher)
-	local parts = {}
-	local active = false
-
-	local function track(part)
-		if parts[part] ~= nil then
-			return
-		end
-		parts[part] = part.CanTouch
-		if active then
-			part.CanTouch = false
-		end
-		table.insert(api.connections, part.AncestryChanged:Connect(function()
-			if not part:IsDescendantOf(workspace) then
-				parts[part] = nil
-			end
-		end))
-	end
-
-	for _, d in ipairs(workspace:GetDescendants()) do
-		if matcher(d) then
-			track(d)
-		end
-	end
-
-	table.insert(api.connections, workspace.DescendantAdded:Connect(function(d)
-		if matcher(d) then
-			track(d)
-		end
-	end))
-
-	local function set(state)
-		active = state
-		for part, original in pairs(parts) do
-			if part.Parent then
-				part.CanTouch = state and false or original
-			end
-		end
-	end
-
-	return {set = set}
-end
-
-local killbrickguard = makecantouchguard(function(inst)
-	if not inst:IsA("BasePart") then
-		return false
-	end
-	local isneonred = inst.Material == Enum.Material.Neon and nearcolor(inst.Color, 255, 0, 0, 8)
-	local hastouch = inst:FindFirstChildWhichIsA("TouchTransmitter") ~= nil
-	return isneonred or (hastouch and inst.Name == "Part" and nearcolor(inst.Color, 255, 0, 0, 8))
-end)
-
-local voidbrickguard = makecantouchguard(function(inst)
-	return inst:IsA("BasePart")
-		and inst.Name == "Part"
-		and inst.Material == Enum.Material.Plastic
-		and nearcolor(inst.Color, 33, 84, 185)
-		and infolder(inst)
-end)
-
 local function cachetool(tool)
 	local parts = {}
 	for _, d in ipairs(tool:GetDescendants()) do
@@ -427,10 +355,6 @@ local function nextord()
 	ord += 1
 	return ord
 end
-
-api.header("protection", nextord())
-api.toggle("anti killbricks", nextord(), false, killbrickguard.set)
-api.toggle("anti void", nextord(), false, voidbrickguard.set)
 
 api.header("main", nextord())
 api.button("get fusion coil", nextord(), getcoil)
