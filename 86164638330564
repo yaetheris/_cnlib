@@ -5,6 +5,15 @@ local rs = game:GetService("ReplicatedStorage")
 local rns = game:GetService("RunService")
 local lp = api.player or plrs.LocalPlayer
 
+local curtarget = "all"
+local autofarm = false
+local farmth = nil
+local reachon = false
+local reachconn = nil
+local reachinterval = 0.1
+local toolparts = {}
+local othercache = {}
+
 local function disfeedback()
 	local ps = lp:FindFirstChild("PlayerScripts") or lp:WaitForChild("PlayerScripts", 10)
 	if not ps then
@@ -73,8 +82,6 @@ local function firepid(pid)
 		mps:SignalPromptProductPurchaseFinished(lp.UserId, pid, true)
 	end)
 end
-
-local curtarget = "all"
 
 local function runact(key)
 	local singleid = ids[key]
@@ -189,9 +196,6 @@ local function getwinpart()
 	return nil
 end
 
-local autofarm = false
-local farmth = nil
-
 local function setfarm(state)
 	autofarm = state
 	if not state then
@@ -224,11 +228,70 @@ local function setfarm(state)
 	end)
 end
 
-local reachon = false
-local reachconn = nil
-local reachinterval = 0.1
-local toolparts = {}
-local othercache = {}
+local function nearcolor(color, r, g, b, tol)
+	tol = tol or 2
+	return math.abs(math.floor(color.R * 255 + 0.5) - r) <= tol
+		and math.abs(math.floor(color.G * 255 + 0.5) - g) <= tol
+		and math.abs(math.floor(color.B * 255 + 0.5) - b) <= tol
+end
+
+local function makecantouchguard(matcher)
+	local parts = {}
+	local active = false
+
+	local function track(part)
+		if parts[part] ~= nil then
+			return
+		end
+		parts[part] = part.CanTouch
+		if active then
+			part.CanTouch = false
+		end
+		table.insert(api.connections, part.AncestryChanged:Connect(function(_, parent)
+			if not parent then
+				parts[part] = nil
+			end
+		end))
+	end
+
+	for _, d in ipairs(workspace:GetDescendants()) do
+		if matcher(d) then
+			track(d)
+		end
+	end
+
+	table.insert(api.connections, workspace.DescendantAdded:Connect(function(d)
+		if matcher(d) then
+			track(d)
+		end
+	end))
+
+	local function set(state)
+		active = state
+		for part, original in pairs(parts) do
+			if part.Parent then
+				part.CanTouch = state and false or original
+			end
+		end
+	end
+
+	return {set = set}
+end
+
+local killbrickguard = makecantouchguard(function(inst)
+	return inst:IsA("BasePart")
+		and inst.Material == Enum.Material.Neon
+		and nearcolor(inst.Color, 255, 0, 0)
+		and inst:FindFirstChild("TouchInterest") ~= nil
+end)
+
+local voidbrickguard = makecantouchguard(function(inst)
+	return inst:IsA("BasePart")
+		and inst.Name == "Part"
+		and inst.Material == Enum.Material.Plastic
+		and nearcolor(inst.Color, 33, 84, 185)
+		and inst:FindFirstChild("TouchInterest") ~= nil
+end)
 
 local function cachetool(tool)
 	local parts = {}
@@ -358,6 +421,10 @@ local function nextord()
 	return ord
 end
 
+api.header("protection", nextord())
+api.toggle("anti killbricks", nextord(), false, killbrickguard.set)
+api.toggle("anti void", nextord(), false, voidbrickguard.set)
+
 api.header("main", nextord())
 api.button("get fusion coil", nextord(), getcoil)
 api.button("remove all barriers/doors", nextord(), rembarriers)
@@ -368,11 +435,6 @@ api.toggle("auto farm", nextord(), false, setfarm)
 api.toggle("long touch reach", nextord(), false, setreach)
 
 api.header("troll target", nextord())
-local tweenservice = game:GetService("TweenService")
-
-local accentcolor = api.accent or Color3.fromRGB(52, 92, 210)
-local basecolor = Color3.fromRGB(36, 36, 42)
-
 local tweenservice = api.tween
 local create = api.create
 local paint = api.paint
