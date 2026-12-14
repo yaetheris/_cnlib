@@ -1245,6 +1245,11 @@ if activegameurl then
 		updaters = updaters,
 		placeid = game.PlaceId,
 		gameid = game.GameId,
+		create = create,
+		paint = paint,
+		roundable = roundable,
+		accent = accent,
+		tween = tweenservice,
 		header = function(text, order)
 			return makeheader(gamescroll, text, order or 1)
 		end,
