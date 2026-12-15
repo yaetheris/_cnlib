@@ -8,6 +8,7 @@ local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
 local Teams = game:GetService("Teams")
 local HttpService = game:GetService("HttpService")
+local ver = "5"
 
 local LocalPlayer = api.player or Players.LocalPlayer
 local mousehidden = false
@@ -3113,3 +3114,5 @@ api.button("reset all settings", nextord(), function()
 	tkContainer.select("none")
 	applySettingsTable(DefaultSettings)
 end)
+
+print("[hub] 155615604.V"..ver)
