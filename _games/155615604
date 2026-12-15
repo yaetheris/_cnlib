@@ -1,2175 +1,414 @@
-local api = ...
 local plrs = game:GetService("Players")
-local rs = game:GetService("ReplicatedStorage")
 local rns = game:GetService("RunService")
 local uis = game:GetService("UserInputService")
-local ws = game:GetService("Workspace")
-local twn = game:GetService("TweenService")
 local lp = api.player or plrs.LocalPlayer
+local camera = workspace.CurrentCamera
+local gui = Instance.new("ScreenGui")
+gui.Name = "crimson_prison_visuals"
+gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.Parent = lp:WaitForChild("PlayerGui")
 
-local function trk(c)
-	if c and api.connections then
-		table.insert(api.connections, c)
-	end
-	return c
-end
-
-local cfg = {
-	noclip = false,
-	invisible = false,
-	quickrespawn = false,
-	returnondeath = false,
-	autocriminal = false,
-	autorun = false,
-	silentaim = false,
-	showfov = false,
-	fovcolorname = "primary",
-	fovcolor = nil,
-	wallcheck = false,
-	teamcheck = false,
-	hitpart = "head",
-	fovradius = 180,
-	hitchance = 100,
-	tkweapon = "ak-47",
-	antiaimbot = true,
-	spinbot = false,
-	spinspeed = 30,
-	spinmode = "spin",
-	antikill = false,
-	antifreecam = true,
-	freecamspeed = 60,
-	antiinvis = false,
-	tasebypass = false,
-	rapidfire = false,
-	firerate = 0.05,
-	autoweapon = false,
-	weaponscroll = false,
-	scrolldelay = 0.12,
-	esp = false,
-	teamcolors = true,
-	highlight = true,
-	highlighttransp = 0.5,
-	ammohud = false,
-	reloadhud = false,
-	damagenums = false,
-	espboxes = false,
-	esphealth = true,
-	espweapon = false,
-	tracers = false,
-	tracerorigin = "bottom",
-	snaptar = false,
-	colorfulbullets = false,
-	betterbullets = false,
-	crosshair = false,
-	crosshairstyle = "cross",
-	crosshairgap = 5,
-	hitmarker = false,
-	killeffect = false,
-	killeffectstyle = "shatter",
-	respawneffect = false,
+local settings = {
+    ammo = false,
+    reload = false,
+    bullets = false,
+    crosshair = false,
+    respawn = false,
+    better = false,
 }
 
-_G.plcfg = cfg
+local conns = {}
+local objects = {}
+local lastammo = nil
+local reloadstart = nil
+local reloadtime = 2
+local activeTool = nil
+local ord = 0
 
-local defaults = {}
-for k, v in pairs(cfg) do
-	defaults[k] = v
-end
-
-local function getchar()
-	local c = lp.Character
-	if not c then
-		return nil, nil, nil
-	end
-	return c, c:FindFirstChildOfClass("Humanoid"), c:FindFirstChild("HumanoidRootPart")
-end
-
-local function mk(cls, props, parent)
-	local o = Instance.new(cls)
-	if props then
-		for k, v in pairs(props) do
-			o[k] = v
-		end
-	end
-	if parent then
-		o.Parent = parent
-	end
-	return o
-end
-
-local function clrvel(r)
-	if r then
-		r.AssemblyLinearVelocity = Vector3.zero
-		r.AssemblyAngularVelocity = Vector3.zero
-	end
-end
-
-local gunhints = { "remington", "shotgun", "ak", "m4", "mp5", "fnfal", "sniper", "m9", "revolver", "taser" }
-local function isgun(t)
-	if not t or not t:IsA("Tool") then
-		return false
-	end
-	if t:FindFirstChild("GunStates") or t:GetAttribute("ToolType") == "Gun" then
-		return true
-	end
-	local n = t.Name:lower()
-	for _, h in ipairs(gunhints) do
-		if n:find(h) then
-			return true
-		end
-	end
-	return false
-end
-
-local function gundefs(n)
-	local s = tostring(n or ""):lower()
-	if s:find("mp5") then return 0.09, 0.09, 25, 2.0 end
-	if s:find("ak") then return 0.1, 0.1, 30, 2.2 end
-	if s:find("m4") then return 0.09, 0.09, 30, 2.1 end
-	if s:find("fnfal") then return 0.11, 0.11, 20, 2.3 end
-	if s:find("sniper") or s:find("m700") then return 0.65, 0.65, 6, 2.6 end
-	if s:find("remington") or s:find("shotgun") then return 0.65, 0.65, 6, 2.5 end
-	if s:find("revolver") then return 0.25, 0.25, 6, 1.8 end
-	if s:find("m9") or s:find("pistol") then return 0.13, 0.13, 15, 1.6 end
-	return 0.12, 0.12, 20, 2.0
-end
-
-local function pelletcount(t)
-	if not t then
-		return 1
-	end
-	local n = t.Name:lower()
-	if n:find("remington") or n:find("shotgun") then
-		return 8
-	end
-	local gs = t:FindFirstChild("GunStates")
-	if gs then
-		local ok, m = pcall(require, gs)
-		if ok and type(m) == "table" and tonumber(m.Bullets) then
-			return math.max(1, math.floor(tonumber(m.Bullets)))
-		end
-	end
-	return 1
-end
-
-local function hasshield(ch, incname)
-	if not ch then
-		return false
-	end
-	if incname and ch.Name:lower():find("shield") then
-		return true
-	end
-	for _, d in ipairs(ch:GetDescendants()) do
-		if d:IsA("BasePart") then
-			local n = d.Name:lower()
-			if n:find("shield") or n:find("riot") or n:find("buckler") then
-				return true
-			end
-		end
-	end
-	return false
-end
-
-local giverdefs = {
-	fnfal = { { 71, 72, 70, 73, 69 }, false },
-	ak = { { 206, 207, 205, 208, 209 }, true },
-	m4 = { { 206, 207, 205, 208, 209 }, true },
-	mp5 = { { 71, 72, 70, 73, 69 }, false },
-	sniper = { { 71, 72, 70, 73, 69 }, false },
-	remington = { { 71, 72, 70, 73, 69 }, false },
-	shotgun = { { 71, 72, 70, 73, 69 }, false },
-}
-
-local function findgiver(wname)
-	local s = tostring(wname or ""):lower()
-	local ch = ws:GetChildren()
-	for _, o in ipairs(ch) do
-		if o:IsA("BasePart") then
-			local n = o.Name:lower()
-			if (s:find("remington") or s:find("shotgun")) and (n:find("remington") or n:find("shotgun")) then return o end
-			if s:find("ak") and n:find("ak") then return o end
-			if s:find("m4") and n:find("m4") then return o end
-			if s:find("mp5") and n:find("mp5") then return o end
-			if s:find("fnfal") and n:find("fnfal") then return o end
-			if s:find("sniper") and n:find("sniper") then return o end
-		end
-	end
-	for key, def in pairs(giverdefs) do
-		if s:find(key) then
-			for _, idx in ipairs(def[1]) do
-				local o = ch[idx]
-				if o and o:IsA("BasePart") then
-					return o
-				end
-			end
-		end
-	end
-	return nil
-end
-
-local grabbingwpn = false
-local function tptogiver(target)
-	local c, h, r = getchar()
-	if not c or not h or not r or grabbingwpn then
-		return
-	end
-	local gp = typeof(target) == "Instance" and target:IsA("BasePart") and target or findgiver(target)
-	if not gp then
-		return
-	end
-	grabbingwpn = true
-	local orig = r.CFrame
-	if h.Sit then
-		h.Sit = false
-		task.wait(0.05)
-	end
-	r.CFrame = gp.CFrame * CFrame.new(0, 2.5, 0)
-	clrvel(r)
-	if typeof(firetouchinterest) == "function" then
-		pcall(firetouchinterest, r, gp, 0)
-		pcall(firetouchinterest, r, gp, 1)
-	end
-	task.wait(0.25)
-	local c2, _, r2 = getchar()
-	if c2 and r2 then
-		r2.CFrame = orig
-		clrvel(r2)
-	end
-	grabbingwpn = false
-end
-
-local function tptoloc(cf)
-	local c, h, r = getchar()
-	if not c or not h or not r then
-		return
-	end
-	if h.Sit then
-		h.Sit = false
-		task.wait(0.05)
-	end
-	local dest = cf + Vector3.new(0, 3, 0)
-	r.CFrame = dest
-	pcall(function()
-		c:PivotTo(dest)
-	end)
-	clrvel(r)
-	pcall(function()
-		h:ChangeState(Enum.HumanoidStateType.GettingUp)
-	end)
-end
-
-local ctrlheld = false
-trk(uis.InputBegan:Connect(function(inp, gpe)
-	if not gpe and inp.KeyCode == Enum.KeyCode.LeftControl then
-		ctrlheld = true
-	end
-end))
-trk(uis.InputEnded:Connect(function(inp)
-	if inp.KeyCode == Enum.KeyCode.LeftControl then
-		ctrlheld = false
-	end
-end))
-
-trk(rns.Heartbeat:Connect(function()
-	if not cfg.autorun then
-		return
-	end
-	local _, h = getchar()
-	if not h or h.Health <= 0 then
-		return
-	end
-	if ctrlheld then
-		if h.WalkSpeed > 16 then
-			h.WalkSpeed = 16
-		end
-	elseif h.WalkSpeed < 24 then
-		h.WalkSpeed = 24
-	end
-end))
-
-local noclip = (function()
-	local on = false
-	local conn = nil
-	local walls = {}
-	local op = OverlapParams.new()
-	op.FilterType = Enum.RaycastFilterType.Exclude
-	local gp = RaycastParams.new()
-	gp.FilterType = Enum.RaycastFilterType.Exclude
-	local function ybounds(p)
-		local cf, sz = p.CFrame, p.Size
-		local hx, hy, hz = sz.X * 0.5, sz.Y * 0.5, sz.Z * 0.5
-		local ye = math.abs(cf.UpVector.Y) * hy + math.abs(cf.RightVector.Y) * hx + math.abs(cf.LookVector.Y) * hz
-		return cf.Position.Y - ye, cf.Position.Y + ye
-	end
-	local function isladder(p)
-		if p:IsA("TrussPart") then
-			return true
-		end
-		local n = p.Name:lower()
-		return n:find("ladder") or n:find("truss") or n:find("climb")
-	end
-	local function isfloor(p, ry)
-		local n = p.Name:lower()
-		if n:find("floor") or n:find("ground") or n:find("baseplate") or n:find("road") or n:find("yard") or n:find("grass") then
-			return true
-		end
-		local sz = p.Size
-		local miny, maxy = ybounds(p)
-		return sz.Y <= 4.5 and math.max(sz.X, sz.Z) >= 24 and miny < ry and maxy <= ry + 1.5
-	end
-	local function step()
-		if not on then
-			return
-		end
-		local c, h, r = getchar()
-		if not c or not h or not r or r.Anchored then
-			return
-		end
-		for _, p in ipairs(c:GetDescendants()) do
-			if p:IsA("BasePart") and p.CanCollide then
-				p.CanCollide = false
-			end
-		end
-		gp.FilterDescendantsInstances = { c }
-		op.FilterDescendantsInstances = { c }
-		local prot = {}
-		local gr = ws:Raycast(r.Position + Vector3.new(0, 3.5, 0), Vector3.new(0, -10, 0), gp)
-		local gy = r.Position.Y - 3
-		if gr and gr.Instance then
-			prot[gr.Instance] = true
-			gy = gr.Position.Y
-		end
-		local parts = {}
-		pcall(function()
-			parts = ws:GetPartBoundsInBox(r.CFrame * CFrame.new(0, 0.8, 0), Vector3.new(5, 5.5, 5), op)
-		end)
-		local cur = {}
-		for _, p in ipairs(parts) do
-			if p:IsA("BasePart") and not p:IsA("Terrain") and not prot[p] and not isladder(p) and not isfloor(p, r.Position.Y) then
-				local _, maxy = ybounds(p)
-				if maxy > gy + 1.4 and maxy > r.Position.Y + 0.6 then
-					cur[p] = true
-					if walls[p] == nil then
-						walls[p] = p.CanCollide
-					end
-					p.CanCollide = false
-				end
-			end
-		end
-		for p, orig in pairs(walls) do
-			if not cur[p] then
-				if p and p.Parent then
-					pcall(function()
-						p.CanCollide = orig
-					end)
-				end
-				walls[p] = nil
-			end
-		end
-	end
-	local function set(v)
-		v = v == true
-		if v == on then
-			return
-		end
-		on = v
-		cfg.noclip = v
-		if conn then
-			conn:Disconnect()
-			conn = nil
-		end
-		if v then
-			conn = trk(rns.Stepped:Connect(step))
-		else
-			for p, orig in pairs(walls) do
-				if p and p.Parent then
-					pcall(function()
-						p.CanCollide = orig
-					end)
-				end
-			end
-			table.clear(walls)
-		end
-	end
-	return { set = set }
-end)()
-
-local invis = (function()
-	local on, shifted, offcf, track, hconn, hl, saved = false, false, nil, nil, nil, nil, {}
-	local rkey = "pl_invis_step"
-	local function up()
-		if not shifted then
-			return
-		end
-		local _, _, r = getchar()
-		if r and offcf then
-			r.CFrame = r.CFrame * offcf:Inverse()
-		end
-		shifted = false
-		offcf = nil
-		if track then
-			track:AdjustWeight(0.001)
-		end
-	end
-	local function down()
-		if not on or shifted then
-			return
-		end
-		local _, h, r = getchar()
-		if not h or not r or h.Health <= 0 or h.SeatPart then
-			return
-		end
-		local r15 = h.RigType == Enum.HumanoidRigType.R15
-		local dy = h.HipHeight + r.Size.Y * 0.5 - 1
-		local cf = CFrame.new(0, -dy, 0) * CFrame.Angles(math.rad(r15 and 180 or 90), 0, 0)
-		offcf, shifted = cf, true
-		r.CFrame = r.CFrame * cf
-		if track then
-			track:AdjustWeight(100)
-		end
-	end
-	local function clean()
-		up()
-		if hconn then hconn:Disconnect(); hconn = nil end
-		pcall(function() rns:UnbindFromRenderStep(rkey) end)
-		if track then pcall(function() track:Stop(0); track:Destroy() end); track = nil end
-		table.clear(saved)
-		shifted, offcf = false, nil
-		if hl then pcall(function() hl:Destroy() end); hl = nil end
-	end
-	local function set(v)
-		v = v == true
-		if v == on then
-			return
-		end
-		on = v
-		cfg.invisible = v
-		if v then
-			local c, h = getchar()
-			if not c or not h or h.Health <= 0 then
-				on = false; cfg.invisible = false; return
-			end
-			for _, d in ipairs(c:GetDescendants()) do
-				if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then
-					saved[d] = saved[d] or d.Transparency
-					twn:Create(d, TweenInfo.new(0.25), { Transparency = 0.99 }):Play()
-				end
-			end
-			hl = mk("Highlight", { FillTransparency = 1, OutlineColor = Color3.new(1, 1, 1), OutlineTransparency = 0.1, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Adornee = c }, c)
-			local r15 = h.RigType == Enum.HumanoidRigType.R15
-			local anim = mk("Animation", { AnimationId = "rbxassetid://" .. (r15 and "18665825805" or "215384594") })
-			local animator = h:FindFirstChildOfClass("Animator") or mk("Animator", nil, h)
-			track = animator:LoadAnimation(anim)
-			track.Priority = Enum.AnimationPriority.Action4
-			track:Play(0, 0.001, 0)
-			anim:Destroy()
-			task.delay(0, function()
-				if track then
-					track.TimePosition = r15 and 1.95 or 0.4
-				end
-			end)
-			pcall(function() rns:UnbindFromRenderStep(rkey) end)
-			rns:BindToRenderStep(rkey, Enum.RenderPriority.Camera.Value - 1, up)
-			hconn = trk(rns.Heartbeat:Connect(down))
-		else
-			for o, val in pairs(saved) do
-				if o and o.Parent then
-					twn:Create(o, TweenInfo.new(0.25), { Transparency = val }):Play()
-				end
-			end
-			clean()
-		end
-	end
-	trk(lp.CharacterAdded:Connect(function()
-		if on then
-			on = false; clean(); task.wait(0.2); set(true)
-		end
-	end))
-	return { set = set }
-end)()
-
-local respawnmod = (function()
-	local lastcf, lastteam, busy, hasdied = nil, nil, false, false
-	local function teamcol(n)
-		local l = tostring(n or ""):lower()
-		if l:find("guard") or l:find("cop") or l:find("police") then return Color3.fromRGB(13, 105, 172) end
-		if l:find("crim") then return Color3.fromRGB(218, 133, 65) end
-		if l:find("inmat") or l:find("prison") then return Color3.fromRGB(255, 176, 0) end
-		return nil
-	end
-	local function getteam()
-		if lp.Team and lp.Team.Name ~= "" then
-			return lp.Team.Name
-		end
-		local ti = ws:FindFirstChild("TeamIndicators")
-		local ent = ti and (ti:FindFirstChild("LocalPlayer") or ti:FindFirstChild(lp.Name))
-		local fr = ent and ent:FindFirstChild("Frame")
-		if fr and fr:IsA("GuiObject") then
-			local c = fr.BackgroundColor3
-			for _, n in ipairs({ "Guards", "Criminals", "Inmates" }) do
-				local tc = teamcol(n)
-				if tc and math.abs(tc.R - c.R) < 0.04 and math.abs(tc.G - c.G) < 0.04 and math.abs(tc.B - c.B) < 0.04 then
-					return n
-				end
-			end
-		end
-		return nil
-	end
-	local function changeteam(tname)
-		local tc = teamcol(tname)
-		if not tc then
-			return
-		end
-		for _, v in ipairs(getnilinstances and getnilinstances() or {}) do
-			if v:IsA("RemoteEvent") or v:IsA("RemoteFunction") then
-				local n = v.Name:lower()
-				if n:find("team") or n:find("spawn") then
-					if v:IsA("RemoteEvent") then
-						pcall(v.FireServer, v, tc)
-						pcall(v.FireServer, v, tname)
-					end
-				end
-			end
-		end
-		for _, d in ipairs(rs:GetDescendants()) do
-			if d:IsA("RemoteEvent") then
-				local n = d.Name:lower()
-				if n:find("team") or n:find("spawn") then
-					pcall(d.FireServer, d, tc)
-					pcall(d.FireServer, d, tname)
-				end
-			end
-		end
-	end
-	local function fastresp()
-		if busy then
-			return
-		end
-		busy = true
-		local t = lastteam or getteam()
-		pcall(function()
-			lp:LoadCharacter()
-		end)
-		if t then
-			task.delay(0.15, function()
-				changeteam(t)
-			end)
-		end
-		task.delay(0.8, function()
-			busy = false
-		end)
-	end
-	local function onchar(c)
-		local h = c:WaitForChild("Humanoid", 8)
-		local r = c:WaitForChild("HumanoidRootPart", 8)
-		if h and r then
-			task.spawn(function()
-				while h and h.Parent and h.Health > 0 do
-					local cur = getteam()
-					if cur then
-						lastteam = cur
-					end
-					if r.Parent then
-						lastcf = r.CFrame
-					end
-					task.wait(0.2)
-				end
-			end)
-			h.Died:Connect(function()
-				hasdied = true
-				if r.Parent then
-					lastcf = r.CFrame
-				end
-				if cfg.quickrespawn then
-					task.defer(fastresp)
-				end
-			end)
-		end
-		if cfg.returnondeath and hasdied and lastcf then
-			local hrp = c:WaitForChild("HumanoidRootPart", 8)
-			if hrp then
-				task.wait(0.1)
-				hrp.CFrame = lastcf + Vector3.new(0, 2, 0)
-				clrvel(hrp)
-			end
-		end
-	end
-	if lp.Character then
-		task.spawn(onchar, lp.Character)
-	end
-	trk(lp.CharacterAdded:Connect(onchar))
-	return {}
-end)()
-
-local autocrim = (function()
-	local on, th, lastcf, tping = false, nil, nil, false
-	local ccol = Color3.fromRGB(218, 133, 65)
-	local pcol = Color3.fromRGB(13, 105, 172)
-	local ccf = CFrame.new(-948.203491, 99.2255402, 2094.7876, 0, 0, -1, 0, 1, 0, 1, 0, 0)
-	local function indcol()
-		local ti = ws:FindFirstChild("TeamIndicators")
-		local ent = ti and (ti:FindFirstChild("LocalPlayer") or ti:FindFirstChild(lp.Name))
-		local fr = ent and ent:FindFirstChild("Frame")
-		return fr and fr:IsA("GuiObject") and fr.BackgroundColor3 or nil
-	end
-	local function same(a, b)
-		return math.abs(a.R - b.R) < 0.02 and math.abs(a.G - b.G) < 0.02 and math.abs(a.B - b.B) < 0.02
-	end
-	local function step()
-		if not on or tping then
-			return
-		end
-		local col = indcol()
-		if not col or same(col, pcol) or not same(col, ccol) then
-			return
-		end
-		local _, _, r = getchar()
-		if not r or (r.Position - ccf.Position).Magnitude < 5 then
-			return
-		end
-		tping = true
-		lastcf = r.CFrame
-		r.CFrame = ccf
-		clrvel(r)
-		task.delay(0.4, function()
-			local _, _, r2 = getchar()
-			if r2 and lastcf then
-				r2.CFrame = lastcf
-				clrvel(r2)
-			end
-			tping = false
-		end)
-	end
-	return {
-		set = function(v)
-			on = v == true
-			cfg.autocriminal = on
-			if th then pcall(task.cancel, th); th = nil end
-			tping = false
-			if on then
-				th = task.spawn(function()
-					while on do pcall(step); task.wait(0.42) end
-				end)
-			end
-		end
-	}
-end)()
-
-local tasemod = (function()
-	local anims = { ["rbxassetid://279227693"] = true, ["rbxassetid://279229192"] = true }
-	local on, hum, lspd, ljmp = false, nil, 16, 7.2
-	local conns, hconns, cconn = {}, {}, nil
-	local ptased = (function()
-		local gr = rs:FindFirstChild("GunRemotes")
-		return gr and gr:FindFirstChild("PlayerTased")
-	end)()
-	local function clr(t)
-		for _, c in ipairs(t) do
-			if c and type(c.Disconnect) == "function" then
-				pcall(c.Disconnect, c)
-			end
-		end
-		table.clear(t)
-	end
-	local function fix()
-		if not on or not hum or not hum.Parent or hum.Health <= 0 then
-			return
-		end
-		if hum.WalkSpeed == 0 and hum.JumpHeight == 0 then
-			hum.WalkSpeed = lspd
-			hum.JumpHeight = ljmp
-		end
-		for _, tr in ipairs(hum:GetPlayingAnimationTracks()) do
-			if tr.Animation and anims[tr.Animation.AnimationId] then
-				tr:Stop(0)
-			end
-		end
-		if lp:GetAttribute("BackpackEnabled") ~= true then
-			lp:SetAttribute("BackpackEnabled", true)
-		end
-	end
-	local function bindchar(ch)
-		if not ch or not on then
-			return
-		end
-		local h = ch:FindFirstChildOfClass("Humanoid") or ch:WaitForChild("Humanoid", 5)
-		if not h or not on then
-			return
-		end
-		hum = h
-		if h.WalkSpeed > 0 then lspd = h.WalkSpeed end
-		if h.JumpHeight > 0 then ljmp = h.JumpHeight end
-		clr(hconns)
-		table.insert(hconns, h:GetPropertyChangedSignal("WalkSpeed"):Connect(function()
-			if h.WalkSpeed > 0 then lspd = h.WalkSpeed end
-		end))
-		table.insert(hconns, h:GetPropertyChangedSignal("JumpHeight"):Connect(function()
-			if h.JumpHeight > 0 then ljmp = h.JumpHeight end
-		end))
-	end
-	return {
-		set = function(v)
-			v = v == true
-			if v == on then return end
-			on = v
-			cfg.tasebypass = v
-			clr(conns); clr(hconns)
-			if cconn then cconn:Disconnect(); cconn = nil end
-			if v then
-				if ptased then
-					table.insert(conns, ptased.OnClientEvent:Connect(function()
-						task.defer(fix)
-					end))
-				end
-				cconn = trk(lp.CharacterAdded:Connect(function(c)
-					hum = nil
-					task.spawn(bindchar, c)
-				end))
-				if lp.Character then task.spawn(bindchar, lp.Character) end
-			else
-				hum = nil
-			end
-		end
-	}
-end)()
-
-local antiinvis = (function()
-	local on, conn, rconn, rev, lscan = false, nil, nil, {}, 0
-	local function hasanim(h)
-		local an = h and h:FindFirstChildOfClass("Animator")
-		if not an then return false end
-		for _, tr in ipairs(an:GetPlayingAnimationTracks()) do
-			local id = tr.Animation and tostring(tr.Animation.AnimationId) or ""
-			if id:find("18665825805") or id:find("215384594") then return true end
-		end
-		return false
-	end
-	local function rem(p)
-		local d = rev[p]
-		if not d then return end
-		if d.hl and d.hl.Parent then pcall(function() d.hl:Destroy() end) end
-		for _, b in pairs(d.ads or {}) do
-			if b and b.Parent then pcall(function() b:Destroy() end) end
-		end
-		for pt, orig in pairs(d.sav or {}) do
-			if pt and pt.Parent then
-				pcall(function() pt.Transparency = orig; pt.LocalTransparencyModifier = 0 end)
-			end
-		end
-		rev[p] = nil
-	end
-	local function showrig(ch, r, h, sav)
-		local tor = ch:FindFirstChild("Torso") or ch:FindFirstChild("UpperTorso")
-		local an = h:FindFirstChildOfClass("Animator")
-		if an and tor then
-			local sunk = (r.Position.Y - tor.Position.Y) > 2.5
-			for _, tr in ipairs(an:GetPlayingAnimationTracks()) do
-				local id = tr.Animation and tostring(tr.Animation.AnimationId) or ""
-				if sunk or id:find("18665825805") or id:find("215384594") then
-					pcall(function() tr:Stop(0); tr:AdjustWeight(0, 0) end)
-				end
-			end
-			local rj = r:FindFirstChild("RootJoint") or tor:FindFirstChild("RootJoint")
-			if rj then
-				rj.Transform = CFrame.identity
-				rj.C0 = CFrame.new(0, 0, 0, -1, 0, 0, 0, 0, 1, 0, 1, 0)
-				rj.C1 = rj.C0
-			end
-			if r.Position.Y > -10 and sunk then tor.CFrame = r.CFrame end
-		end
-		for _, d in ipairs(ch:GetDescendants()) do
-			if (d:IsA("BasePart") and d.Name ~= "HumanoidRootPart") or d:IsA("Decal") then
-				if sav and sav[d] == nil then sav[d] = d.Transparency end
-				d.Transparency = 0
-				d.LocalTransparencyModifier = 0
-			end
-		end
-	end
-	local function isinvis(p)
-		local ch = p.Character
-		local h = ch and ch:FindFirstChildOfClass("Humanoid")
-		if not ch or not h or h.Health <= 0 then return false end
-		for _, n in ipairs({ "Torso", "UpperTorso", "Head" }) do
-			local pt = ch:FindFirstChild(n)
-			if pt and pt.Transparency > 0.75 then return true end
-		end
-		if hasanim(h) then return true end
-		local r = ch:FindFirstChild("HumanoidRootPart")
-		local tor = ch:FindFirstChild("Torso") or ch:FindFirstChild("UpperTorso")
-		return r and (r.Position.Y < -5 or (tor and (r.Position.Y - tor.Position.Y) > 2.5)) or false
-	end
-	local function set(v)
-		v = v == true
-		if v == on then return end
-		on = v
-		cfg.antiinvis = v
-		if conn then conn:Disconnect(); conn = nil end
-		if rconn then rconn:Disconnect(); rconn = nil end
-		if v then
-			conn = trk(rns.Heartbeat:Connect(function()
-				if os.clock() - lscan < 0.2 then return end
-				lscan = os.clock()
-				for _, p in ipairs(plrs:GetPlayers()) do
-					if p ~= lp then
-						if isinvis(p) then
-							local ch = p.Character
-							local r = ch and ch:FindFirstChild("HumanoidRootPart")
-							local h = ch and ch:FindFirstChildOfClass("Humanoid")
-							if ch and r and h and h.Health > 0 then
-								local d = rev[p] or { sav = {}, ads = {} }
-								rev[p] = d
-								showrig(ch, r, h, d.sav)
-								for _, pt in ipairs(ch:GetChildren()) do
-									if pt:IsA("BasePart") and pt.Name ~= "HumanoidRootPart" and (not d.ads[pt] or not d.ads[pt].Parent) then
-										d.ads[pt] = mk("BoxHandleAdornment", { Adornee = pt, AlwaysOnTop = true, ZIndex = 10, Size = pt.Size + Vector3.new(0.06, 0.06, 0.06), Color3 = Color3.fromRGB(255, 30, 200), Transparency = 0.35 }, pt)
-									end
-								end
-								if not d.hl or not d.hl.Parent then
-									d.hl = mk("Highlight", { Adornee = ch, FillColor = Color3.fromRGB(255, 30, 200), FillTransparency = 0.25, OutlineColor = Color3.new(1, 1, 1), OutlineTransparency = 0, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop }, ch)
-								end
-							end
-						else
-							rem(p)
-						end
-					end
-				end
-			end))
-			rconn = trk(rns.RenderStepped:Connect(function()
-				for p in pairs(rev) do
-					local c = p.Character
-					local r = c and c:FindFirstChild("HumanoidRootPart")
-					local h = c and c:FindFirstChildOfClass("Humanoid")
-					if not c or not r or not h or h.Health <= 0 then rem(p) else showrig(c, r, h, nil) end
-				end
-			end))
-		else
-			for p in pairs(rev) do rem(p) end
-		end
-	end
-	return { set = set }
-end)()
-
-local rphooked = {}
-local function patchtool(t)
-	if not t or not t:IsA("Tool") or not isgun(t) then return end
-	local cd = cfg.rapidfire and math.max(0.01, tonumber(cfg.firerate) or 0.05) or select(1, gundefs(t.Name))
-	local gs = t:FindFirstChild("GunStates")
-	if gs and gs:IsA("ModuleScript") then
-		pcall(function()
-			local m = require(gs)
-			if type(m) == "table" then
-				if m._origcd == nil then m._origcd = tonumber(m.ShootCooldown) or tonumber(m.FireRate) or select(1, gundefs(t.Name)) end
-				local val = cfg.rapidfire and cd or m._origcd
-				if m.ShootCooldown ~= nil then m.ShootCooldown = val end
-				if m.FireRate ~= nil then m.FireRate = val end
-			end
-		end)
-	end
-	for _, k in ipairs({ "Cooldown", "FireRate", "ShootCooldown", "Rate" }) do
-		if t:GetAttribute(k) ~= nil or cfg.rapidfire then
-			t:SetAttribute(k, cd)
-		end
-	end
-end
-
-local function hooktool(t)
-	if not t or not t:IsA("Tool") or rphooked[t] then return end
-	rphooked[t] = true
-	t.Equipped:Connect(function()
-		patchtool(t)
-		if cfg.rapidfire then
-			task.delay(0.05, function() patchtool(t) end)
-		end
-	end)
-end
-
-trk(lp.CharacterAdded:Connect(function(c)
-	for _, ch in ipairs(c:GetChildren()) do if ch:IsA("Tool") then hooktool(ch) end end
-	c.ChildAdded:Connect(function(ch) if ch:IsA("Tool") then task.wait(0.1); hooktool(ch) end end)
-end))
-if lp.Character then
-	for _, ch in ipairs(lp.Character:GetChildren()) do if ch:IsA("Tool") then hooktool(ch) end end
-end
-
-local function hasgun()
-	for _, src in ipairs({ lp.Character, lp:FindFirstChildOfClass("Backpack") }) do
-		if src then
-			for _, it in ipairs(src:GetChildren()) do
-				if isgun(it) then return true end
-			end
-		end
-	end
-	return false
-end
-
-local autowpnbusy = false
-trk(rns.Heartbeat:Connect(function()
-	if not cfg.autoweapon or autowpnbusy then return end
-	local _, h = getchar()
-	if not h or h.Health <= 0 or hasgun() then return end
-	local g = findgiver(cfg.tkweapon) or findgiver("ak") or findgiver("remington")
-	if g then
-		autowpnbusy = true
-		task.spawn(function()
-			tptogiver(g)
-			task.wait(0.8)
-			autowpnbusy = false
-		end)
-	end
-end))
-
-local scrollidx, lastscroll = 1, 0
-local scrollnames = { "remington", "shotgun", "ak", "m4", "mp5", "fnfal", "sniper" }
-trk(rns.Heartbeat:Connect(function()
-	if not cfg.weaponscroll then return end
-	local now = os.clock()
-	if now - lastscroll < (tonumber(cfg.scrolldelay) or 0.12) then return end
-	local c, h = getchar()
-	if not c or not h or h.Health <= 0 then return end
-	local bp = lp:FindFirstChildOfClass("Backpack")
-	if not bp then return end
-	local list, seen = {}, {}
-	for _, container in ipairs({ c, bp }) do
-		for _, it in ipairs(container:GetChildren()) do
-			if it:IsA("Tool") and not seen[it] then
-				local ln = it.Name:lower()
-				for _, k in ipairs(scrollnames) do
-					if ln:find(k) then seen[it] = true; table.insert(list, it); break end
-				end
-			end
-		end
-	end
-	if #list >= 2 then
-		scrollidx = (scrollidx % #list) + 1
-		local nxt = list[scrollidx]
-		if nxt and nxt.Parent ~= c then
-			h:EquipTool(nxt)
-			lastscroll = now
-		end
-	end
-end))
-
-local function sameteam(a, b)
-	if not a or not b or not a.Team or not b.Team then return false end
-	return a.Team == b.Team
-end
-
-local function isinvuln(p)
-	if not p or not p.Character then return true end
-	local ff = p.Character:FindFirstChildOfClass("ForceField")
-	return ff ~= nil
-end
-
-local function getshootevent()
-	local gr = rs:FindFirstChild("GunRemotes")
-	return gr and (gr:FindFirstChild("ShootEvent") or gr:FindFirstChild("Shoot"))
-end
-
-local function gettracers()
-	local gr = rs:FindFirstChild("GunRemotes")
-	local mod = gr and gr:FindFirstChild("GunTracers")
-	if mod and mod:IsA("ModuleScript") then
-		local ok, t = pcall(require, mod)
-		if ok and type(t) == "table" then return t end
-	end
-	return nil
-end
-
-local function predictpos(pt)
-	if not pt then return nil end
-	local m = pt:FindFirstAncestorOfClass("Model")
-	local r = m and m:FindFirstChild("HumanoidRootPart")
-	local vel = r and r.AssemblyLinearVelocity or Vector3.zero
-	local cam = ws.CurrentCamera
-	local d = cam and (pt.Position - cam.CFrame.Position).Magnitude or 40
-	return pt.Position + vel * math.clamp(d / 350, 0, 0.15)
-end
-
-local function fireshot(ev, tool, orig, pos, pt, cnt)
-	local env = (typeof(getgenv) == "function" and getgenv()) or _G
-	env._pl_intfire = true
-	if env._pl_markshot then pcall(env._pl_markshot) end
-	for _ = 1, (cnt or 1) do
-		pcall(ev.FireServer, ev, tool, orig, pos, pt)
-	end
-	task.defer(function()
-		env._pl_intfire = false
-	end)
-end
-
-local fovframe = nil
-local function getfovcolor()
-	local n = tostring(cfg.fovcolorname or "primary"):lower()
-	if n == "red" then return Color3.fromRGB(255, 60, 60) end
-	if n == "blue" then return Color3.fromRGB(60, 150, 255) end
-	if n == "green" then return Color3.fromRGB(60, 255, 120) end
-	if n == "white" then return Color3.fromRGB(240, 240, 255) end
-	if n == "yellow" then return Color3.fromRGB(255, 220, 60) end
-	if n == "cyan" then return Color3.fromRGB(60, 240, 240) end
-	if cfg.fovcolor then return cfg.fovcolor end
-	return Color3.fromRGB(220, 50, 50)
-end
-
-local function getcrosspos()
-	local cam = ws.CurrentCamera
-	if cam and (uis.MouseBehavior == Enum.MouseBehavior.LockCenter or (uis.TouchEnabled and not uis.MouseEnabled)) then
-		return Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
-	end
-	return uis:GetMouseLocation()
-end
-
-local function updatefov()
-	if not cfg.silentaim or not cfg.showfov then
-		if fovframe then fovframe.Visible = false end
-		return
-	end
-	if not fovframe then
-		local par = (typeof(gethui) == "function" and pcall(gethui) and gethui()) or lp:FindFirstChildOfClass("PlayerGui")
-		if not par then return end
-		local sg = mk("ScreenGui", { Name = "pl_fov_gui", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = -1 }, par)
-		fovframe = mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, BorderSizePixel = 0, Active = false, Selectable = false }, sg)
-		mk("UICorner", { CornerRadius = UDim.new(1, 0) }, fovframe)
-		mk("UIStroke", { Thickness = 1.5, Transparency = 0.25 }, fovframe)
-	end
-	local st = fovframe:FindFirstChildOfClass("UIStroke")
-	if st then st.Color = getfovcolor() end
-	local pos = getcrosspos()
-	local d = (tonumber(cfg.fovradius) or 180) * 2
-	fovframe.Size = UDim2.fromOffset(d, d)
-	fovframe.Position = UDim2.fromOffset(pos.X, pos.Y)
-	fovframe.Visible = true
-end
-
-local silentaim = (function()
-	local groups = {
-		arms = { "Right Arm", "Left Arm", "RightUpperArm", "LeftUpperArm", "RightLowerArm", "LeftLowerArm" },
-		legs = { "Right Leg", "Left Leg", "RightUpperLeg", "LeftUpperLeg", "RightLowerLeg", "LeftLowerLeg" },
-		random = { "Head", "Torso", "UpperTorso", "Right Arm", "Left Arm", "Right Leg", "Left Leg" },
-	}
-	local function pickpart(ch)
-		if not ch then return nil end
-		local m = tostring(cfg.hitpart or "head"):lower()
-		if m == "torso" then return ch:FindFirstChild("Torso") or ch:FindFirstChild("UpperTorso") or ch:FindFirstChild("HumanoidRootPart") end
-		if groups[m] then
-			local list = {}
-			for _, n in ipairs(groups[m]) do
-				local pt = ch:FindFirstChild(n)
-				if pt then table.insert(list, pt) end
-			end
-			if #list > 0 then return list[math.random(1, #list)] end
-		end
-		return ch:FindFirstChild("Head") or ch:FindFirstChild("HumanoidRootPart")
-	end
-	local function visible(frompos, pt, tch)
-		if not cfg.wallcheck then return true end
-		local rp = RaycastParams.new()
-		rp.FilterType = Enum.RaycastFilterType.Exclude
-		rp.FilterDescendantsInstances = { lp.Character }
-		local hit = ws:Raycast(frompos, pt.Position - frompos, rp)
-		return not hit or hit.Instance:IsDescendantOf(tch)
-	end
-	local function gettarget()
-		if not cfg.silentaim then return nil, nil end
-		local cam = ws.CurrentCamera
-		if not cam then return nil, nil end
-		local cpos = getcrosspos()
-		local maxr = tonumber(cfg.fovradius) or 180
-		local bestp, bestpt, bestd = nil, nil, maxr
-		for _, p in ipairs(plrs:GetPlayers()) do
-			if p ~= lp and not isinvuln(p) and (not cfg.teamcheck or not sameteam(lp, p)) then
-				local ch = p.Character
-				local h = ch and ch:FindFirstChildOfClass("Humanoid")
-				local pt = h and h.Health > 0 and pickpart(ch)
-				if pt then
-					local sp, vis = cam:WorldToViewportPoint(pt.Position)
-					if vis and sp.Z > 0 then
-						local d = (Vector2.new(sp.X, sp.Y) - cpos).Magnitude
-						if d <= bestd and visible(cam.CFrame.Position, pt, ch) then
-							bestd, bestp, bestpt = d, p, pt
-						end
-					end
-				end
-			end
-		end
-		return bestp, bestpt
-	end
-	local function shouldhit()
-		return math.random(1, 100) <= (tonumber(cfg.hitchance) or 100)
-	end
-	local function findgun()
-		local c = lp.Character
-		local eq = c and c:FindFirstChildOfClass("Tool")
-		if isgun(eq) then return eq end
-		local bp = lp:FindFirstChildOfClass("Backpack")
-		if bp then
-			for _, it in ipairs(bp:GetChildren()) do
-				if isgun(it) then return it end
-			end
-		end
-		return nil
-	end
-	local function onfire(args)
-		if not cfg.silentaim or not shouldhit() then return args end
-		local _, pt = gettarget()
-		if not pt then return args end
-		local pos = predictpos(pt) or pt.Position
-		local out = {}
-		for i = 1, #args do out[i] = args[i] end
-		for i = 2, #out do
-			if typeof(out[i]) == "Vector3" then out[i] = pos break end
-		end
-		for i = 1, #out do
-			if typeof(out[i]) == "Instance" and out[i]:IsA("BasePart") then out[i] = pt end
-		end
-		return out
-	end
-	task.spawn(function()
-		local ev = getshootevent() or rs:WaitForChild("GunRemotes", 10)
-		if ev and ev:IsA("Folder") then ev = ev:FindFirstChild("ShootEvent") or ev:FindFirstChild("Shoot") end
-		if ev and ev:IsA("RemoteEvent") then
-			ev.OnClientEvent:Connect(function() end)
-		end
-	end)
-	trk(uis.InputBegan:Connect(function(inp, gpe)
-		if gpe or not cfg.silentaim then return end
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-			local g = findgun()
-			local ev = getshootevent()
-			local _, pt = gettarget()
-			if g and g.Parent == lp.Character and ev and pt and shouldhit() then
-				local c, _, r = getchar()
-				local orig = (c and c:FindFirstChild("Head") and c.Head.Position) or (r and r.Position + Vector3.new(0, 1.5, 0))
-				local pos = predictpos(pt) or pt.Position
-				if orig then
-					fireshot(ev, g, orig, pos, pt, pelletcount(g))
-				end
-			end
-		end
-	end))
-	if typeof(hookmetamethod) == "function" then
-		pcall(function()
-			local oldnc
-			oldnc = hookmetamethod(game, "__namecall", function(self, ...)
-				local env = (typeof(getgenv) == "function" and getgenv()) or _G
-				if env._pl_intfire then return oldnc(self, ...) end
-				local m = getnamecallmethod()
-				if cfg.silentaim and shouldhit() and (m == "FireServer" or m == "InvokeServer") then
-					local n = tostring(self and self.Name or ""):lower()
-					if n:find("shoot") or n:find("fire") or n:find("gun") then
-						local _, pt = gettarget()
-						if pt then
-							local pos = predictpos(pt) or pt.Position
-							local a = { ... }
-							for i = 1, #a do
-								if typeof(a[i]) == "Vector3" and i >= 2 then a[i] = pos; break end
-							end
-							for i = 1, #a do
-								if typeof(a[i]) == "Instance" and a[i]:IsA("BasePart") then a[i] = pt end
-							end
-							return oldnc(self, table.unpack(a))
-						end
-					end
-				end
-				return oldnc(self, ...)
-			end)
-		end)
-	end
-	return { gettarget = gettarget }
-end)()
-
-local antikillmod = (function()
-	local conn, pts, fconn, fpos, fvel, fyaw, fpitch, flock = nil, nil, nil, nil, Vector3.zero, 0, 0, false
-	local function buildpts()
-		local list = {
-			Vector3.new(-943.46, 94.13, 2063.63),
-			Vector3.new(-948.20, 99.23, 2094.79),
-			Vector3.new(918.77, 100.0, 2379.07),
-			Vector3.new(821.42, 98.0, 2479.51),
-			Vector3.new(829.26, 99.98, 2242.13),
-		}
-		for _, d in ipairs(ws:GetDescendants()) do
-			if d:IsA("SpawnLocation") and d.Position.Y >= 68 and d.Position.Y <= 165 then
-				table.insert(list, d.Position + Vector3.new(0, d.Size.Y * 0.5, 0))
-			end
-		end
-		pts = list
-	end
-	local function flydir(cf)
-		if uis:GetFocusedTextBox() then return Vector3.zero end
-		local d = Vector3.zero
-		if uis:IsKeyDown(Enum.KeyCode.W) then d = d + cf.LookVector end
-		if uis:IsKeyDown(Enum.KeyCode.S) then d = d - cf.LookVector end
-		if uis:IsKeyDown(Enum.KeyCode.D) then d = d + cf.RightVector end
-		if uis:IsKeyDown(Enum.KeyCode.A) then d = d - cf.RightVector end
-		if uis:IsKeyDown(Enum.KeyCode.E) or uis:IsKeyDown(Enum.KeyCode.Space) then d = d + Vector3.new(0, 1, 0) end
-		if uis:IsKeyDown(Enum.KeyCode.Q) or uis:IsKeyDown(Enum.KeyCode.LeftControl) or uis:IsKeyDown(Enum.KeyCode.C) then d = d - Vector3.new(0, 1, 0) end
-		return d
-	end
-	local function stopfree()
-		if fconn then fconn:Disconnect(); fconn = nil end
-		if flock then flock = false; pcall(function() uis.MouseBehavior = Enum.MouseBehavior.Default end) end
-		fpos, fvel = nil, Vector3.zero
-		local cam = ws.CurrentCamera
-		local _, h = getchar()
-		if cam then
-			pcall(function()
-				cam.CameraType = Enum.CameraType.Custom
-				if h then cam.CameraSubject = h end
-			end)
-		end
-	end
-	local function startfree(initcf)
-		if not (cfg.antikill and cfg.antifreecam) then stopfree(); return end
-		if fconn then return end
-		local cam = ws.CurrentCamera
-		local scf = initcf or (cam and cam.CFrame) or CFrame.new(0, 100, 0)
-		local p, y = scf:ToEulerAnglesYXZ()
-		fpos, fpitch, fyaw, fvel = scf.Position, math.clamp(p, -math.rad(85), math.rad(85)), y, Vector3.zero
-		fconn = trk(rns.RenderStepped:Connect(function(dt)
-			if not (cfg.antikill and cfg.antifreecam) then stopfree(); return end
-			local ac = ws.CurrentCamera
-			if not ac then return end
-			if uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton2) then
-				if uis.MouseBehavior ~= Enum.MouseBehavior.LockCurrentPosition and uis.MouseBehavior ~= Enum.MouseBehavior.LockCenter then
-					flock = true
-					pcall(function() uis.MouseBehavior = Enum.MouseBehavior.LockCurrentPosition end)
-				end
-				local md = uis:GetMouseDelta()
-				fyaw = fyaw - md.X * 0.0035
-				fpitch = math.clamp(fpitch - md.Y * 0.0035, -math.rad(85), math.rad(85))
-			elseif flock then
-				flock = false
-				pcall(function() uis.MouseBehavior = Enum.MouseBehavior.Default end)
-			end
-			local rot = CFrame.Angles(0, fyaw, 0) * CFrame.Angles(fpitch, 0, 0)
-			local dir = flydir(rot)
-			local spd = tonumber(cfg.freecamspeed) or 60
-			if uis:IsKeyDown(Enum.KeyCode.LeftShift) then spd = spd * 2.4 end
-			local tv = dir.Magnitude > 0 and (dir.Unit * spd) or Vector3.zero
-			fvel = fvel:Lerp(tv, math.clamp(dt * 12, 0, 1))
-			fpos = (fpos or ac.CFrame.Position) + fvel * dt
-			if ac.CameraType ~= Enum.CameraType.Scriptable then ac.CameraType = Enum.CameraType.Scriptable end
-			ac.CFrame = CFrame.new(fpos) * rot
-		end))
-	end
-	local function set(v)
-		v = v == true
-		cfg.antikill = v
-		if conn then conn:Disconnect(); conn = nil end
-		if not v then
-			stopfree()
-			local _, h, r = getchar()
-			clrvel(r)
-			if h then pcall(function() h:ChangeState(Enum.HumanoidStateType.GettingUp) end) end
-			return
-		end
-		startfree(ws.CurrentCamera and ws.CurrentCamera.CFrame)
-		buildpts()
-		local lastidx = 0
-		conn = trk(rns.Heartbeat:Connect(function()
-			if not cfg.antikill or grabbingwpn then return end
-			if _G.pl_tkholding then return end
-			local _, h, r = getchar()
-			if not h or not r or h.Health <= 0 or r.Anchored or not pts or #pts == 0 then return end
-			local idx = math.random(1, #pts)
-			if #pts > 1 then
-				for _ = 1, 5 do
-					local cidx = math.random(1, #pts)
-					if cidx ~= lastidx and (pts[cidx] - pts[math.max(1, lastidx)]).Magnitude >= 120 then
-						idx = cidx; break
-					end
-				end
-			end
-			lastidx = idx
-			if h.Sit then h.Sit = false end
-			r.CFrame = CFrame.new(pts[idx] + Vector3.new(0, 3.2, 0))
-			clrvel(r)
-		end))
-	end
-	return { set = set, startfree = startfree }
-end)()
-
-local tkmod = (function()
-	local target, on, lconn, lastatk, busy, lastcf, holduntil, prevcam, prevsubj, shotcnt, reluntil, relgun = nil, false, nil, 0, false, nil, 0, nil, nil, {}, 0, nil
-	local ang = 0
-	local function clrhold()
-		_G.pl_tkholding = false
-		holduntil = 0
-		if prevcam then
-			local cam = ws.CurrentCamera
-			local _, h = getchar()
-			if cam then
-				pcall(function()
-					cam.CameraType = prevcam
-					if prevsubj and prevsubj.Parent then cam.CameraSubject = prevsubj elseif h then cam.CameraSubject = h end
-				end)
-			end
-			prevcam, prevsubj = nil, nil
-		end
-	end
-	local function resetpos()
-		clrhold()
-		local _, h, r = getchar()
-		if h then h.AutoRotate = true end
-		if r and lastcf then
-			pcall(function()
-				r.CFrame = lastcf
-				clrvel(r)
-			end)
-		end
-		lastcf = nil
-	end
-	local function pickgun()
-		local c = lp.Character
-		local eq = c and c:FindFirstChildOfClass("Tool")
-		local pref = tostring(cfg.tkweapon or "ak-47"):lower()
-		if isgun(eq) and (pref == "equipped / any" or eq.Name:lower():find(pref)) then return eq end
-		local bp = lp:FindFirstChildOfClass("Backpack")
-		if bp then
-			for _, it in ipairs(bp:GetChildren()) do
-				if isgun(it) and (pref == "equipped / any" or it.Name:lower():find(pref)) then
-					if c and c:FindFirstChildOfClass("Humanoid") then c.Humanoid:EquipTool(it) end
-					return it
-				end
-			end
-		end
-		if isgun(eq) then return eq end
-		if bp then
-			for _, it in ipairs(bp:GetChildren()) do
-				if isgun(it) then
-					if c and c:FindFirstChildOfClass("Humanoid") then c.Humanoid:EquipTool(it) end
-					return it
-				end
-			end
-		end
-		return nil
-	end
-	local function step()
-		if not on or not target or not target.Parent then
-			if on then resetpos() end
-			return
-		end
-		local c, h, r = getchar()
-		if not c or not h or not r or h.Health <= 0 then return end
-		local tch = target.Character
-		local th = tch and tch:FindFirstChildOfClass("Humanoid")
-		local tr = tch and tch:FindFirstChild("HumanoidRootPart")
-		local thd = tch and tch:FindFirstChild("Head")
-		if not tch or not th or not tr or not thd or th.Health <= 0 or isinvuln(target) then
-			clrhold()
-			return
-		end
-		local gun = pickgun()
-		if not gun or gun.Parent ~= c then
-			if not grabbingwpn then
-				local g = findgiver(cfg.tkweapon) or findgiver("ak")
-				if g then tptogiver(g) end
-			end
-			return
-		end
-		patchtool(gun)
-		local cd = cfg.rapidfire and math.max(0.01, tonumber(cfg.firerate) or 0.05) or select(1, gundefs(gun.Name))
-		local now = os.clock()
-		local maxa = tonumber(gun:GetAttribute("MaxAmmo")) or select(3, gundefs(gun.Name)) or 28
-		local relt = tonumber(gun:GetAttribute("ReloadTime")) or select(4, gundefs(gun.Name)) or 1.8
-		local curra = tonumber(gun:GetAttribute("CurrentAmmo"))
-		if relgun == gun and curra and curra > 0 and now < reluntil then
-			reluntil, relgun = 0, nil
-		end
-		if (curra and curra <= 0) or ((shotcnt[gun] or 0) >= maxa) or now < reluntil then
-			if now >= reluntil then
-				reluntil = now + relt + 0.12
-				relgun = gun
-				shotcnt[gun] = 0
-				local gr = rs:FindFirstChild("GunRemotes")
-				local rev = gr and (gr:FindFirstChild("ReloadEvent") or gr:FindFirstChild("Reload"))
-				if rev and rev:IsA("RemoteEvent") then pcall(rev.FireServer, rev, gun) end
-			end
-			if cfg.antiaimbot and not cfg.antikill then
-				local cam = ws.CurrentCamera
-				if cam then
-					if not prevcam then prevcam = cam.CameraType; prevsubj = cam.CameraSubject end
-					cam.CameraType = Enum.CameraType.Scriptable
-					cam.CFrame = CFrame.lookAt(cam.CFrame.Position, thd.Position)
-				end
-				ang = (ang + 65) % 360
-				local bcf = CFrame.new(tr.Position + Vector3.new(math.cos(math.rad(ang)) * 28, 12, math.sin(math.rad(ang)) * 28), thd.Position)
-				r.CFrame = bcf
-				clrvel(r)
-			end
-			return
-		end
-		if now - lastatk < cd or busy then return end
-		busy = true
-		lastcf = lastcf or r.CFrame
-		_G.pl_tkholding = true
-		holduntil = now + 0.14
-		if h.Sit then h.Sit = false end
-		h.AutoRotate = false
-		ang = (ang + 35) % 360
-		local pos = tr.Position + Vector3.new(math.cos(math.rad(ang)) * 5.5, 1.5, math.sin(math.rad(ang)) * 5.5)
-		local cf = CFrame.lookAt(pos, thd.Position)
-		r.CFrame = cf
-		clrvel(r)
-		local fpos = (c:FindFirstChild("Head") and c.Head.Position) or (pos + Vector3.new(0, 1.5, 0))
-		local apos = predictpos(thd) or thd.Position
-		local ev = getshootevent()
-		if ev then
-			fireshot(ev, gun, fpos, apos, thd, pelletcount(gun))
-			shotcnt[gun] = (shotcnt[gun] or 0) + 1
-		end
-		local trc = gettracers()
-		if trc and trc.createBullet then pcall(trc.createBullet, fpos, apos) end
-		lastatk = os.clock()
-		busy = false
-		task.delay(0.14, function()
-			if os.clock() >= holduntil then clrhold() end
-		end)
-	end
-	return {
-		set = function(v)
-			v = v == true
-			if v == on then return end
-			on = v
-			if lconn then lconn:Disconnect(); lconn = nil end
-			busy = false
-			if v then
-				lastcf, lastatk = nil, 0
-				lconn = trk(rns.Heartbeat:Connect(function()
-					if on then pcall(step) end
-				end))
-			else
-				resetpos()
-			end
-		end,
-		settarget = function(p)
-			if target ~= p then
-				resetpos()
-				target = p
-			end
-		end,
-		gettarget = function() return target end,
-	}
-end)()
-
-local spinang = 0
-trk(rns.RenderStepped:Connect(function(dt)
-	if not cfg.spinbot then return end
-	local _, h, r = getchar()
-	if not h or not r or h.Health <= 0 then return end
-	h.AutoRotate = false
-	local spd = tonumber(cfg.spinspeed) or 30
-	local mode = tostring(cfg.spinmode or "spin"):lower()
-	if mode == "jitter" then
-		spinang = (spinang == 0) and 180 or 0
-	elseif mode == "random" then
-		spinang = math.random(0, 360)
-	else
-		spinang = (spinang + spd * 12 * dt) % 360
-	end
-	r.CFrame = CFrame.new(r.Position) * CFrame.Angles(0, math.rad(spinang), 0)
-	r.AssemblyAngularVelocity = Vector3.zero
-end))
-
-local ord = 10
 local function nextord()
-	ord += 1
-	return ord
+    ord += 1
+    return ord
 end
 
-api.header("player", nextord())
-api.toggle("noclip", nextord(), false, function(s) noclip.set(s) end)
-api.toggle("invisible", nextord(), false, function(s) invis.set(s) end)
-api.toggle("quick respawn", nextord(), false, function(s) cfg.quickrespawn = s end)
-api.toggle("return on death", nextord(), false, function(s) cfg.returnondeath = s end)
-api.toggle("auto criminal", nextord(), false, function(s) autocrim.set(s) end)
-api.toggle("auto run", nextord(), false, function(s)
-	cfg.autorun = s
-	if not s then
-		local _, h = getchar()
-		if h then h.WalkSpeed = 16 end
-	end
-end)
-
-api.header("vehicles controls", nextord())
-api.button("coming soon", nextord(), function() end)
-
-api.header("combat", nextord())
-api.toggle("silent aim", nextord(), false, function(s) cfg.silentaim = s; updatefov() end)
-api.toggle("show fov circle", nextord(), false, function(s) cfg.showfov = s; updatefov() end)
-local fovorder = { "primary", "red", "blue", "green", "white", "yellow", "cyan" }
-local fovidx = 1
-local fovbtn = api.button("fov circle color: primary", nextord(), function()
-	fovidx = (fovidx % #fovorder) + 1
-	cfg.fovcolorname = fovorder[fovidx]
-	fovbtn.Text = "fov circle color: " .. cfg.fovcolorname
-	updatefov()
-end)
-api.toggle("wall check", nextord(), false, function(s) cfg.wallcheck = s end)
-api.toggle("team check", nextord(), false, function(s) cfg.teamcheck = s end)
-local partorder = { "head", "torso", "arms", "legs", "random" }
-local partidx = 1
-local partbtn = api.button("target part: head", nextord(), function()
-	partidx = (partidx % #partorder) + 1
-	cfg.hitpart = partorder[partidx]
-	partbtn.Text = "target part: " .. cfg.hitpart
-end)
-api.slider("fov radius", nextord(), 30, 600, 180, 1, "%dpx", function(v) cfg.fovradius = v; updatefov() end)
-api.slider("hit chance", nextord(), 1, 100, 100, 1, "%d%%", function(v) cfg.hitchance = v end)
-
-local tkstatus = api.button("target killer: none", nextord(), function() end)
-local tklist = {}
-local tkselected = nil
-local function refreshtk()
-	for _, b in pairs(tklist) do pcall(function() b:Destroy() end) end
-	table.clear(tklist)
-	for _, p in ipairs(plrs:GetPlayers()) do
-		if p ~= lp then
-			local b = api.button("select: " .. p.Name, nextord(), function()
-				tkselected = p
-				tkmod.settarget(p)
-				tkstatus.Text = "target killer: " .. p.Name
-			end)
-			table.insert(tklist, b)
-		end
-	end
-	if tkselected and not tkselected.Parent then
-		tkselected = nil
-		tkmod.settarget(nil)
-		tkstatus.Text = "target killer: none"
-	end
-end
-refreshtk()
-trk(plrs.PlayerAdded:Connect(refreshtk))
-trk(plrs.PlayerRemoving:Connect(refreshtk))
-
-local wpnorder = { "ak-47", "equipped / any", "remington 870", "m4a1", "mp5", "m9" }
-local wpnidx = 1
-local wpnbtn = api.button("target weapon: ak-47", nextord(), function()
-	wpnidx = (wpnidx % #wpnorder) + 1
-	cfg.tkweapon = wpnorder[wpnidx]
-	wpnbtn.Text = "target weapon: " .. cfg.tkweapon
-end)
-api.toggle("auto kill target", nextord(), false, function(s)
-	if s and not tkmod.gettarget() then
-		return
-	end
-	tkmod.set(s)
-end)
-api.toggle("anti-aimbot blink", nextord(), true, function(s) cfg.antiaimbot = s end)
-
-api.toggle("spinbot", nextord(), false, function(s)
-	cfg.spinbot = s
-	if not s then
-		local _, h, r = getchar()
-		if h then h.AutoRotate = true end
-		if r then r.AssemblyAngularVelocity = Vector3.zero end
-	end
-end)
-api.slider("spin speed", nextord(), 5, 100, 30, 1, "%d", function(v) cfg.spinspeed = v end)
-local spinorder = { "spin", "jitter", "random" }
-local spinidx = 1
-local spinbtn = api.button("spin mode: spin", nextord(), function()
-	spinidx = (spinidx % #spinorder) + 1
-	cfg.spinmode = spinorder[spinidx]
-	spinbtn.Text = "spin mode: " .. cfg.spinmode
-end)
-
-api.toggle("anti-killtarget", nextord(), false, function(s) antikillmod.set(s) end)
-api.toggle("anti-kill freecam", nextord(), true, function(s)
-	cfg.antifreecam = s
-	if cfg.antikill then antikillmod.startfree(ws.CurrentCamera and ws.CurrentCamera.CFrame) end
-end)
-api.slider("freecam speed", nextord(), 20, 250, 60, 1, "%d", function(v) cfg.freecamspeed = v end)
-api.toggle("anti-invis", nextord(), false, function(s) antiinvis.set(s) end)
-api.toggle("tase bypass", nextord(), false, function(s) tasemod.set(s) end)
-
-api.header("weapons", nextord())
-api.toggle("rapid fire", nextord(), false, function(s)
-	cfg.rapidfire = s
-	for _, src in ipairs({ lp.Character, lp:FindFirstChildOfClass("Backpack") }) do
-		if src then for _, it in ipairs(src:GetChildren()) do if it:IsA("Tool") then patchtool(it) end end end
-	end
-end)
-api.slider("fire rate", nextord(), 0.01, 0.5, 0.05, 0.01, "%.2fs", function(v)
-	cfg.firerate = v
-	if cfg.rapidfire then
-		for _, src in ipairs({ lp.Character, lp:FindFirstChildOfClass("Backpack") }) do
-			if src then for _, it in ipairs(src:GetChildren()) do if it:IsA("Tool") then patchtool(it) end end end
-		end
-	end
-end)
-api.toggle("auto weapon", nextord(), false, function(s) cfg.autoweapon = s end)
-api.toggle("weapon scroll", nextord(), false, function(s) cfg.weaponscroll = s end)
-api.slider("scroll delay", nextord(), 0.05, 0.5, 0.12, 0.01, "%.2fs", function(v) cfg.scrolldelay = v end)
-
-for _, g in ipairs({
-	{ "grab shotgun (remington 870)", "Remington 870" },
-	{ "grab ak-47", "AK-47" },
-	{ "grab m4a1", "M4A1" },
-	{ "grab fnfal", "FNFAL" },
-	{ "grab mp5", "MP5" },
-	{ "grab sniper", "Sniper" },
-}) do
-	api.button(g[1], nextord(), function()
-		tptogiver(g[2])
-	end)
+local function getcolors()
+    if type(api.getcolors) == "function" then
+        local p, s = api.getcolors()
+        if typeof(p) == "Color3" and typeof(s) == "Color3" then
+            return p, s
+        end
+    end
+    return Color3.fromRGB(160, 90, 255), Color3.fromRGB(80, 50, 130)
 end
 
-local vismod = (function()
-	local guipar = (typeof(gethui) == "function" and pcall(gethui) and gethui()) or lp:FindFirstChildOfClass("PlayerGui")
-	local gui = guipar and mk("ScreenGui", { Name = "pl_vis_gui", ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 5 }, guipar)
-	local folder = gui and mk("Folder", { Name = "overlays" }, gui)
-	local boxes, tracers, hls = {}, {}, {}
-	local snapline = gui and mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false }, gui)
-	local snapring = gui and mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(16, 16), BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, gui)
-	if snapring then
-		mk("UICorner", { CornerRadius = UDim.new(1, 0) }, snapring)
-		mk("UIStroke", { Thickness = 1.6, Color = Color3.new(1, 1, 1) }, snapring)
-	end
-	local chroot = gui and mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(40, 40), BackgroundTransparency = 1, Visible = false }, gui)
-	local function makearm(n)
-		if not chroot then return nil end
-		local a = mk("Frame", { Name = n, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, chroot)
-		mk("UIStroke", { Thickness = 1, Color = Color3.fromRGB(10, 10, 14), Transparency = 0.25 }, a)
-		return a
-	end
-	local chdot = makearm("dot")
-	if chdot then
-		chdot.Size, chdot.Position = UDim2.fromOffset(3, 3), UDim2.fromScale(0.5, 0.5)
-		mk("UICorner", { CornerRadius = UDim.new(1, 0) }, chdot)
-	end
-	local chtop, chbot, chleft, chright = makearm("top"), makearm("bot"), makearm("left"), makearm("right")
-	local hmroot = gui and mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Size = UDim2.fromOffset(26, 26), BackgroundTransparency = 1, Visible = false }, gui)
-	local hmticks = {}
-	if hmroot then
-		for idx, s in ipairs({ { -6, -6, 45 }, { 6, -6, -45 }, { -6, 6, -45 }, { 6, 6, 45 } }) do
-			local tk = mk("Frame", { AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.new(0.5, s[1], 0.5, s[2]), Size = UDim2.fromOffset(9, 2), Rotation = s[3], BackgroundColor3 = Color3.new(1, 1, 1), BorderSizePixel = 0 }, hmroot)
-			mk("UIStroke", { Thickness = 1, Color = Color3.fromRGB(220, 50, 50) }, tk)
-			hmticks[idx] = tk
-		end
-	end
-	local lastfire, lasthit, prevhp, lastdmg = 0, 0, {}, {}
-	local function pcol(p)
-		if cfg.teamcolors and p.Team then
-			return p.Team.TeamColor.Color
-		end
-		return getfovcolor()
-	end
-	local function ensurebox(p)
-		if boxes[p] then return boxes[p] end
-		if not folder then return nil end
-		local b = mk("Frame", { Name = "b_" .. p.Name, BackgroundTransparency = 1, BorderSizePixel = 0, Visible = false }, folder)
-		local st = mk("UIStroke", { Thickness = 1.4, Color = Color3.new(1, 1, 1) }, b)
-		local hpbg = mk("Frame", { AnchorPoint = Vector2.new(1, 0), Position = UDim2.new(0, -4, 0, 0), Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = Color3.fromRGB(18, 18, 22), BackgroundTransparency = 0.25, BorderSizePixel = 0, Visible = false }, b)
-		local hpfl = mk("Frame", { AnchorPoint = Vector2.new(0, 1), Position = UDim2.new(0, 0, 1, 0), Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.fromRGB(80, 255, 130), BorderSizePixel = 0 }, hpbg)
-		local wpn = mk("TextLabel", { AnchorPoint = Vector2.new(0.5, 0), Position = UDim2.new(0.5, 0, 1, 2), Size = UDim2.fromOffset(140, 14), BackgroundTransparency = 1, Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = Color3.new(1, 1, 1), TextStrokeTransparency = 0.35, Text = "", Visible = false }, b)
-		boxes[p] = { b = b, st = st, hpbg = hpbg, hpfl = hpfl, wpn = wpn }
-		return boxes[p]
-	end
-	local function ensuretr(p)
-		if tracers[p] then return tracers[p] end
-		if not folder then return nil end
-		tracers[p] = mk("Frame", { Name = "t_" .. p.Name, AnchorPoint = Vector2.new(0.5, 0.5), BackgroundColor3 = Color3.new(1, 1, 1), BackgroundTransparency = 0.15, BorderSizePixel = 0, Visible = false }, folder)
-		return tracers[p]
-	end
-	local function ensurehl(p, ch)
-		local h = hls[p]
-		if not h or not h.Parent then
-			h = mk("Highlight", { Name = "pl_hl", DepthMode = Enum.HighlightDepthMode.AlwaysOnTop }, ch)
-			hls[p] = h
-		end
-		h.Adornee = ch
-		return h
-	end
-	local function clrhl(p)
-		if hls[p] then
-			pcall(function() hls[p]:Destroy() end)
-			hls[p] = nil
-		end
-	end
-	local function placeline(fr, a, b, thk)
-		if not fr then return end
-		local dx, dy = b.X - a.X, b.Y - a.Y
-		local len = math.hypot(dx, dy)
-		if len < 1 then fr.Visible = false; return end
-		fr.Size = UDim2.fromOffset(len, thk or 1.4)
-		fr.Position = UDim2.fromOffset((a.X + b.X) * 0.5, (a.Y + b.Y) * 0.5)
-		fr.Rotation = math.deg(math.atan2(dy, dx))
-		fr.Visible = true
-	end
-	local kfolder = mk("Folder", { Name = "pl_fx" }, ws)
-	local waves, rigs = {}, {}
-	local function spawnkillfx(pos, tch)
-		local mode = tostring(cfg.killeffectstyle or "shatter"):lower()
-		local isblast = mode == "explosion"
-		local isvortex = mode == "vortex"
-		local isasc = mode == "ascension"
-		local cen = isvortex and (pos + Vector3.new(0, 3.2, 0)) or pos
-		local col = getfovcolor()
-		local ro = mk("Part", { Shape = Enum.PartType.Cylinder, Material = Enum.Material.Neon, Color = col, Transparency = 0.12, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Size = Vector3.new(0.24, 1.5, 1.5), CFrame = CFrame.new(cen) * CFrame.Angles(0, 0, math.rad(90)) }, kfolder)
-		local ri = mk("Part", { Shape = Enum.PartType.Cylinder, Material = Enum.Material.Neon, Color = Color3.new(1, 1, 1), Transparency = 0.08, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Size = Vector3.new(0.18, 1.2, 1.2), CFrame = CFrame.new(cen) * CFrame.Angles(math.rad(isvortex and 12 or 22), 0, math.rad(72)) }, kfolder)
-		local orb = mk("Part", { Shape = Enum.PartType.Ball, Material = Enum.Material.Neon, Color = isvortex and Color3.fromRGB(20, 20, 26) or col, Transparency = 0.08, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Size = Vector3.new(2, 2, 2), CFrame = CFrame.new(cen) }, kfolder)
-		local pil = mk("Part", { Shape = Enum.PartType.Cylinder, Material = Enum.Material.Neon, Color = col, Transparency = isvortex and 1 or 0.25, Anchored = true, CanCollide = false, CanQuery = false, CanTouch = false, CastShadow = false, Size = Vector3.new(2, 3.2, 3.2), CFrame = CFrame.new(pos + Vector3.new(0, 1, 0)) * CFrame.Angles(0, 0, math.rad(90)) }, kfolder)
-		table.insert(waves, { mode = mode, ro = ro, ri = ri, orb = orb, pil = pil, cen = cen, born = os.clock(), life = (isvortex and 2.4) or (isasc and 2.3) or (isblast and 0.9) or 0.72 })
-		if tch and tch.Parent then
-			local rig = Instance.new("Model")
-			rig.Name = "pl_shatter_rig"
-			local hum = mk("Humanoid", { DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None, HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff, MaxHealth = 100, Health = 100, BreakJointsOnDeath = false, RequiresNeck = false, PlatformStand = true }, rig)
-			pcall(function() hum:SetStateEnabled(Enum.HumanoidStateType.Dead, false) end)
-			mk("Highlight", { Adornee = rig, FillColor = col, FillTransparency = 0.85, OutlineColor = col, OutlineTransparency = 0.1 }, rig)
-			rig.Parent = kfolder
-			local parts = {}
-			for _, d in ipairs(tch:GetDescendants()) do
-				if #parts >= 22 then break end
-				if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and d.Transparency < 0.98 and not d:FindFirstAncestorOfClass("Tool") then
-					d.Transparency = 1
-					d.CanCollide = false
-					local ch = d:Clone()
-					for _, sd in ipairs(ch:GetDescendants()) do
-						if sd:IsA("JointInstance") or sd:IsA("Constraint") or sd:IsA("WeldConstraint") or sd:IsA("LuaSourceContainer") or sd:IsA("Sound") then sd:Destroy() end
-					end
-					ch.CanQuery = false
-					ch.CanTouch = false
-					ch.CFrame = d.CFrame
-					ch.Anchored = isvortex or isasc
-					ch.CanCollide = not (isvortex or isasc)
-					ch.Parent = rig
-					local rel = d.Position - cen
-					local outd = rel.Magnitude > 0.1 and rel.Unit or Vector3.new(math.random() * 2 - 1, 0.3, math.random() * 2 - 1).Unit
-					if not (isvortex or isasc) then
-						local mul = isblast and 1.5 or 1.0
-						ch.AssemblyLinearVelocity = outd * (math.random(24, 52) * mul) + Vector3.new(0, math.random(22, 46) * mul, 0)
-						ch.AssemblyAngularVelocity = Vector3.new(math.random(-20, 20), math.random(-20, 20), math.random(-20, 20))
-					end
-					table.insert(parts, { pt = ch, btr = ch.Transparency, sp = d.Position, scf = d.CFrame, rad = math.max(1.5, Vector3.new(rel.X, 0, rel.Z).Magnitude + math.random() * 3), ang = math.atan2(rel.Z, rel.X), ax = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5).Unit, spd = 3 + math.random() * 4, dr = Vector3.new((math.random() - 0.5) * 3, 4.5 + math.random() * 4, (math.random() - 0.5) * 3) })
-				end
-			end
-			if #parts > 0 then
-				table.insert(rigs, { mode = mode, cen = cen, rig = rig, parts = parts, born = os.clock(), life = isvortex and 2.4 or (isasc and 3.5 or 3.8) })
-			else
-				rig:Destroy()
-			end
-		end
-	end
-	local function spawnrespawnfx(ch)
-		if not cfg.respawneffect or not ch or not ch.Parent then return end
-		task.spawn(function()
-			local r = ch:WaitForChild("HumanoidRootPart", 3)
-			local h = ch:WaitForChild("Humanoid", 3)
-			if not r or not h or h.Health <= 0 or not cfg.respawneffect then return end
-			local col = getfovcolor()
-			local rig = Instance.new("Model")
-			rig.Name = "pl_respawn_rig"
-			mk("Highlight", { Adornee = rig, FillColor = col, FillTransparency = 0.85, OutlineColor = col, OutlineTransparency = 0.1 }, rig)
-			rig.Parent = kfolder
-			local saved, items, idx = {}, {}, 0
-			for _, d in ipairs(ch:GetDescendants()) do
-				if d:IsA("BasePart") and d.Name ~= "HumanoidRootPart" and d.Transparency < 0.98 and not d:FindFirstAncestorOfClass("Tool") then
-					table.insert(saved, { obj = d, tr = d.Transparency, col = d.CanCollide })
-					d.Transparency = 1
-					d.CanCollide = false
-					local c = d:Clone()
-					for _, sd in ipairs(c:GetDescendants()) do
-						if sd:IsA("JointInstance") or sd:IsA("Constraint") or sd:IsA("WeldConstraint") or sd:IsA("LuaSourceContainer") or sd:IsA("Sound") then sd:Destroy() end
-					end
-					c.Anchored = true
-					c.CanCollide = false
-					c.CanQuery = false
-					c.CanTouch = false
-					c.Parent = rig
-					idx += 1
-					local a = (idx / 8) * math.pi * 2 + math.random() * 0.5
-					local rad = 9 + math.random() * 5
-					local scf = CFrame.new(r.Position + Vector3.new(math.cos(a) * rad, 2 + math.random() * 6, math.sin(a) * rad))
-					c.CFrame = scf
-					table.insert(items, { pt = c, scf = scf, btr = c.Transparency })
-				end
-			end
-			local t0 = os.clock()
-			while os.clock() - t0 < 0.65 and rig.Parent do
-				local al = math.clamp((os.clock() - t0) / 0.65, 0, 1)
-				local ease = 1 - ((1 - al) ^ 3)
-				for _, it in ipairs(items) do
-					if it.pt and it.pt.Parent then
-						local tcf = r.CFrame * (r.CFrame:ToObjectSpace(it.scf))
-						it.pt.CFrame = it.scf:Lerp(tcf, ease)
-						it.pt.Transparency = it.btr + (1 - it.btr) * (1 - ease)
-					end
-				end
-				rns.RenderStepped:Wait()
-			end
-			for _, s in ipairs(saved) do
-				if s.obj and s.obj.Parent then
-					s.obj.Transparency = s.tr
-					s.obj.CanCollide = s.col
-				end
-			end
-			pcall(function() rig:Destroy() end)
-		end)
-	end
-	trk(lp.CharacterAdded:Connect(function(c)
-		if cfg.respawneffect then spawnrespawnfx(c) end
-	end))
-	local function stepfx(now)
-		for i = #waves, 1, -1 do
-			local w = waves[i]
-			local al = (now - w.born) / w.life
-			if al >= 1 then
-				for _, pt in ipairs({ w.ro, w.ri, w.orb, w.pil }) do if pt and pt.Parent then pcall(function() pt:Destroy() end) end end
-				table.remove(waves, i)
-			else
-				local e = 1 - ((1 - al) ^ 3)
-				if w.ro and w.ro.Parent then
-					local s = 1.5 + e * (w.mode == "explosion" and 28 or 18)
-					w.ro.Size = Vector3.new(0.24, s, s)
-					w.ro.CFrame = CFrame.new(w.cen) * CFrame.Angles(0, 0, math.rad(90))
-					w.ro.Transparency = 0.12 + al * 0.88
-				end
-				if w.ri and w.ri.Parent then
-					local s2 = 1.2 + e * 13
-					w.ri.Size = Vector3.new(0.18, s2, s2)
-					w.ri.CFrame = CFrame.new(w.cen) * CFrame.Angles(math.rad(22 + now * 90), 0, math.rad(72))
-					w.ri.Transparency = 0.08 + al * 0.92
-				end
-				if w.orb and w.orb.Parent then
-					local osz = w.mode == "explosion" and (2 + e * 14) or (2 * (1 - al * 0.7))
-					w.orb.Size = Vector3.new(osz, osz, osz)
-					w.orb.Transparency = 0.08 + al * 0.92
-				end
-				if w.pil and w.pil.Parent then
-					w.pil.Size = Vector3.new(2 + e * 16, 3.2 * (1 - al * 0.6), 3.2 * (1 - al * 0.6))
-					w.pil.Transparency = 0.25 + al * 0.75
-				end
-			end
-		end
-		for i = #rigs, 1, -1 do
-			local rg = rigs[i]
-			local el = now - rg.born
-			if el >= rg.life then
-				pcall(function() rg.rig:Destroy() end)
-				table.remove(rigs, i)
-			else
-				local al = math.clamp(el / rg.life, 0, 1)
-				for _, p in ipairs(rg.parts) do
-					if p.pt and p.pt.Parent then
-						if rg.mode == "vortex" then
-							local a = p.ang + el * 14
-							local rad = math.max(0.4, p.rad * (1 - al * 0.85))
-							p.pt.CFrame = CFrame.new(rg.cen + Vector3.new(math.cos(a) * rad, math.sin(el * 6 + p.ang) * 1.5, math.sin(a) * rad)) * CFrame.fromAxisAngle(p.ax, el * p.spd * 2)
-						elseif rg.mode == "ascension" then
-							p.pt.CFrame = (p.scf + p.dr * el) * CFrame.fromAxisAngle(p.ax, el * p.spd)
-						end
-						p.pt.Transparency = p.btr + (1 - p.btr) * (al ^ 1.6)
-					end
-				end
-			end
-		end
-	end
-	local actbullets = setmetatable({}, { __mode = "k" })
-	local lastlshot = 0
-	local function markshot() lastlshot = os.clock() end
-	do
-		local env = (typeof(getgenv) == "function" and getgenv()) or _G
-		env._pl_markshot = markshot
-	end
-	local function stylebullet(inst)
-		if not inst or not inst.Parent then return end
-		local col = getfovcolor()
-		pcall(function()
-			if inst:IsA("BasePart") then
-				inst.Color = col
-				inst.Material = Enum.Material.Neon
-				inst.CastShadow = false
-				if cfg.betterbullets and inst.Size.Magnitude < 25 then
-					inst.Size = Vector3.new(math.max(inst.Size.X, 0.22), math.max(inst.Size.Y, 0.22), math.max(inst.Size.Z, 2.4))
-				end
-			elseif inst:IsA("Beam") or inst:IsA("Trail") or inst:IsA("ParticleEmitter") then
-				inst.Color = ColorSequence.new(col, Color3.new(1, 1, 1))
-				inst.LightEmission = 1
-				if cfg.betterbullets and inst:IsA("Trail") then inst.Lifetime = math.max(inst.Lifetime, 0.35) end
-			elseif inst:IsA("Light") then
-				inst.Color = col
-			end
-		end)
-	end
-	local function applybullet(inst)
-		if not inst or not inst.Parent then return end
-		actbullets[inst] = os.clock()
-		stylebullet(inst)
-		for _, d in ipairs(inst:GetDescendants()) do
-			actbullets[d] = os.clock()
-			stylebullet(d)
-		end
-	end
-	local function islocalpt(pt)
-		if typeof(pt) ~= "Vector3" then return false end
-		local c, _, r = getchar()
-		if not c then return false end
-		local best = math.huge
-		local t = c:FindFirstChildOfClass("Tool")
-		local muz = t and (t:FindFirstChild("Muzzle") or t:FindFirstChild("Handle"))
-		if muz and muz:IsA("BasePart") then best = math.min(best, (pt - muz.Position).Magnitude) end
-		if c:FindFirstChild("Head") then best = math.min(best, (pt - c.Head.Position).Magnitude) end
-		if r then best = math.min(best, (pt - r.Position).Magnitude) end
-		return best <= 22
-	end
-	trk(uis.InputBegan:Connect(function(inp, gpe)
-		if gpe then return end
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-			lastfire = os.clock()
-			local c = lp.Character
-			local t = c and c:FindFirstChildOfClass("Tool")
-			if t and isgun(t) then markshot() end
-		end
-	end))
-	trk(ws.DescendantAdded:Connect(function(d)
-		if not cfg.colorfulbullets and not cfg.betterbullets then return end
-		if os.clock() - lastlshot > 0.6 then return end
-		if d:IsA("BasePart") or d:IsA("Beam") or d:IsA("Trail") or d:IsA("ParticleEmitter") then
-			if d:IsA("BasePart") and islocalpt(d.Position) then
-				applybullet(d)
-			elseif (d:IsA("Beam") or d:IsA("Trail") or d:IsA("ParticleEmitter")) and d.Parent and d.Parent:IsA("BasePart") and islocalpt(d.Parent.Position) then
-				applybullet(d.Parent)
-				applybullet(d)
-			end
-		end
-	end))
-	trk(plrs.PlayerRemoving:Connect(function(p)
-		if boxes[p] then pcall(function() boxes[p].b:Destroy() end); boxes[p] = nil end
-		if tracers[p] then pcall(function() tracers[p]:Destroy() end); tracers[p] = nil end
-		clrhl(p)
-	end))
-	trk(rns.RenderStepped:Connect(function()
-		local now = os.clock()
-		updatefov()
-		for inst, born in pairs(actbullets) do
-			if not inst or not inst.Parent or (now - born) > 0.65 then actbullets[inst] = nil else stylebullet(inst) end
-		end
-		stepfx(now)
-		local cam = ws.CurrentCamera
-		local mpos = getcrosspos()
-		if chroot then
-			chroot.Visible = cfg.crosshair == true
-			if chroot.Visible then
-				local col = getfovcolor()
-				if chdot then chdot.BackgroundColor3 = col end
-				for _, a in ipairs({ chtop, chbot, chleft, chright }) do if a then a.BackgroundColor3 = col end end
-				local st = tostring(cfg.crosshairstyle or "cross"):lower()
-				local gap = (tonumber(cfg.crosshairgap) or 5) + ((uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (now - lastfire) < 0.12) and 3 or 0)
-				local off = gap + 3.5
-				chroot.Position = UDim2.fromOffset(mpos.X, mpos.Y)
-				if chdot then chdot.Visible = st ~= "t-cross" end
-				local arms = st ~= "dot"
-				if chtop then chtop.Visible = st == "cross"; chtop.Size, chtop.Position = UDim2.fromOffset(2, 7), UDim2.new(0.5, 0, 0.5, -off) end
-				if chbot then chbot.Visible = arms; chbot.Size, chbot.Position = UDim2.fromOffset(2, 7), UDim2.new(0.5, 0, 0.5, off) end
-				if chleft then chleft.Visible = arms; chleft.Size, chleft.Position = UDim2.fromOffset(7, 2), UDim2.new(0.5, -off, 0.5, 0) end
-				if chright then chright.Visible = arms; chright.Size, chright.Position = UDim2.fromOffset(7, 2), UDim2.new(0.5, off, 0.5, 0) end
-			end
-		end
-		if cfg.hitmarker or cfg.killeffect then
-			local firing = (now - lastfire) < 0.8 or uis:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or _G.pl_tkholding
-			for _, p in ipairs(plrs:GetPlayers()) do
-				if p ~= lp and p.Character then
-					local h = p.Character:FindFirstChildOfClass("Humanoid")
-					if h then
-						local old = prevhp[h]
-						if old and h.Health < old then
-							if firing and h.Health >= 0 then
-								lasthit = now
-								lastdmg[h] = now
-							end
-							if cfg.killeffect and old > 0 and h.Health <= 0 and ((lastdmg[h] and (now - lastdmg[h]) < 3) or firing) then
-								local ref = p.Character:FindFirstChild("HumanoidRootPart") or p.Character:FindFirstChild("Head")
-								if ref then spawnkillfx(ref.Position, p.Character) end
-							end
-						end
-						prevhp[h] = h.Health
-					end
-				end
-			end
-		end
-		if hmroot then
-			if cfg.hitmarker then
-				local el = now - lasthit
-				hmroot.Visible = el < 0.18
-				if hmroot.Visible then
-					hmroot.Position = UDim2.fromOffset(mpos.X, mpos.Y)
-					for _, tk in ipairs(hmticks) do tk.BackgroundTransparency = el / 0.18 end
-				end
-			else
-				hmroot.Visible = false
-			end
-		end
-		if not cam then return end
-		local vp = cam.ViewportSize
-		local tmode = tostring(cfg.tracerorigin or "bottom"):lower()
-		local tstart = tmode == "center" and (vp * 0.5) or tmode == "cursor" and mpos or Vector2.new(vp.X * 0.5, vp.Y)
-		for _, p in ipairs(plrs:GetPlayers()) do
-			if p ~= lp then
-				local ch = p.Character
-				local h = ch and ch:FindFirstChildOfClass("Humanoid")
-				local r = ch and ch:FindFirstChild("HumanoidRootPart")
-				local hd = ch and ch:FindFirstChild("Head")
-				local alive = ch and h and r and h.Health > 0
-				local col = pcol(p)
-				if cfg.esp and cfg.highlight and alive then
-					local hl = ensurehl(p, ch)
-					hl.FillColor = col
-					hl.OutlineColor = col
-					hl.FillTransparency = tonumber(cfg.highlighttransp) or 0.5
-					hl.OutlineTransparency = 0
-					hl.Enabled = true
-				else
-					clrhl(p)
-				end
-				local be = boxes[p]
-				if cfg.espboxes and alive then
-					be = be or ensurebox(p)
-					if be then
-						local t2, tv = cam:WorldToViewportPoint((hd and hd.Position or r.Position) + Vector3.new(0, 1, 0))
-						local b2, bv = cam:WorldToViewportPoint(r.Position - Vector3.new(0, 3, 0))
-						if (tv or bv) and t2.Z > 0 and b2.Z > 0 then
-							local ht = math.max(18, math.abs(b2.Y - t2.Y))
-							local wd = ht * 0.58
-							be.b.Position = UDim2.fromOffset((t2.X + b2.X) * 0.5 - wd * 0.5, math.min(t2.Y, b2.Y))
-							be.b.Size = UDim2.fromOffset(wd, ht)
-							be.st.Color = col
-							be.b.Visible = true
-							be.hpbg.Visible = cfg.esphealth == true
-							if be.hpbg.Visible then
-								local rat = math.clamp(h.Health / math.max(1, h.MaxHealth), 0, 1)
-								be.hpfl.Size = UDim2.fromScale(1, rat)
-								be.hpfl.BackgroundColor3 = Color3.fromRGB(math.floor(255 * (1 - rat)), math.floor(255 * rat), 70)
-							end
-							local eq = cfg.espweapon and ch:FindFirstChildOfClass("Tool") or nil
-							be.wpn.Visible = eq ~= nil
-							if eq then be.wpn.Text = eq.Name:lower(); be.wpn.TextColor3 = col end
-						else
-							be.b.Visible = false
-						end
-					end
-				elseif be then
-					be.b.Visible = false
-				end
-				local tr = tracers[p]
-				if cfg.tracers and alive then
-					tr = tr or ensuretr(p)
-					if tr then
-						local r2 = cam:WorldToViewportPoint(r.Position)
-						if r2.Z > 0 then
-							tr.BackgroundColor3 = col
-							placeline(tr, tstart, Vector2.new(r2.X, r2.Y), 1.4)
-						else
-							tr.Visible = false
-						end
-					end
-				elseif tr then
-					tr.Visible = false
-				end
-			end
-		end
-		if snapline and snapring then
-			local tpt = (cfg.snaptar and cfg.silentaim) and select(2, silentaim.gettarget()) or nil
-			local p2 = tpt and cam:WorldToViewportPoint(tpt.Position)
-			if p2 and p2.Z > 0 then
-				local tp = Vector2.new(p2.X, p2.Y)
-				local scol = getfovcolor()
-				snapring.Position, snapring.Visible = UDim2.fromOffset(tp.X, tp.Y), true
-				local rst = snapring:FindFirstChildOfClass("UIStroke")
-				if rst then rst.Color = scol end
-				snapline.BackgroundColor3 = scol
-				placeline(snapline, mpos, tp, 1.5)
-			else
-				snapline.Visible, snapring.Visible = false, false
-			end
-		end
-	end))
-	return {
-		clrall = function()
-			for p in pairs(hls) do clrhl(p) end
-			for _, b in pairs(boxes) do pcall(function() b.b:Destroy() end) end
-			for _, t in pairs(tracers) do pcall(function() t:Destroy() end) end
-			table.clear(boxes)
-			table.clear(tracers)
-		end
-	}
-end)()
+local function track(conn)
+    table.insert(conns, conn)
+    table.insert(api.connections, conn)
+    return conn
+end
 
-local locs = {
-	{ "criminal base", CFrame.new(-943.46, 94.13, 2063.63) },
-	{ "criminal hideout", CFrame.new(-948.20, 99.23, 2094.79) },
-	{ "guard tower", CFrame.new(918.77, 100.0, 2379.07) },
-	{ "yard area", CFrame.new(821.42, 98.0, 2479.51) },
-	{ "cafeteria", CFrame.new(829.26, 99.98, 2242.13) },
-}
+local function create(class, props, parent)
+    local obj = Instance.new(class)
+    for k, v in pairs(props) do
+        obj[k] = v
+    end
+    obj.Parent = parent
+    table.insert(objects, obj)
+    return obj
+end
+
+local function gettool()
+    local char = lp.Character
+    return char and char:FindFirstChildOfClass("Tool")
+end
+
+local function readammo(tool)
+    if not tool then
+        return nil, nil
+    end
+    local current, maximum
+    for _, key in ipairs({"Ammo", "CurrentAmmo", "ClipAmmo", "Bullets", "MagAmmo"}) do
+        local v = tool:GetAttribute(key)
+        if tonumber(v) then
+            current = tonumber(v)
+            break
+        end
+        local obj = tool:FindFirstChild(key, true)
+        if obj and (obj:IsA("IntValue") or obj:IsA("NumberValue")) then
+            current = obj.Value
+            break
+        end
+    end
+    for _, key in ipairs({"MaxAmmo", "MaxClip", "MagazineSize", "ClipSize"}) do
+        local v = tool:GetAttribute(key)
+        if tonumber(v) then
+            maximum = tonumber(v)
+            break
+        end
+        local obj = tool:FindFirstChild(key, true)
+        if obj and (obj:IsA("IntValue") or obj:IsA("NumberValue")) then
+            maximum = obj.Value
+            break
+        end
+    end
+    return current, maximum
+end
+
+local function getreloadtime(tool)
+    local name = tool and tool.Name:lower() or ""
+    if name:find("remington") or name:find("shotgun") or name:find("sniper") then
+        return 2.8
+    elseif name:find("revolver") or name:find("m9") then
+        return 1.8
+    elseif name:find("fnfal") then
+        return 2.2
+    end
+    return 2
+end
+
+local hud = create("Frame", {
+    Name = "ammo_hud",
+    AnchorPoint = Vector2.new(1, 1),
+    Position = UDim2.new(1, -28, 1, -34),
+    Size = UDim2.fromOffset(170, 54),
+    BackgroundColor3 = Color3.fromRGB(10, 10, 14),
+    BackgroundTransparency = 0.2,
+    BorderSizePixel = 0,
+    Visible = false,
+}, gui)
+create("UICorner", {CornerRadius = UDim.new(0, 8)}, hud)
+local hudstroke = create("UIStroke", {Thickness = 1, Transparency = 0.2}, hud)
+local ammoline = create("TextLabel", {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(12, 5),
+    Size = UDim2.new(1, -24, 0, 28),
+    Font = Enum.Font.GothamBold,
+    TextSize = 20,
+    TextXAlignment = Enum.TextXAlignment.Right,
+    TextColor3 = Color3.new(1, 1, 1),
+    Text = "-- / --",
+}, hud)
+local weaponline = create("TextLabel", {
+    BackgroundTransparency = 1,
+    Position = UDim2.fromOffset(12, 31),
+    Size = UDim2.new(1, -24, 0, 15),
+    Font = Enum.Font.Gotham,
+    TextSize = 10,
+    TextXAlignment = Enum.TextXAlignment.Right,
+    TextColor3 = Color3.fromRGB(180, 180, 190),
+    Text = "no weapon",
+}, hud)
+
+local reloadframe = create("Frame", {
+    Name = "reload_bar",
+    AnchorPoint = Vector2.new(0.5, 0),
+    Position = UDim2.new(0.5, 0, 0.59, 0),
+    Size = UDim2.fromOffset(150, 5),
+    BackgroundColor3 = Color3.fromRGB(20, 20, 24),
+    BorderSizePixel = 0,
+    Visible = false,
+}, gui)
+create("UICorner", {CornerRadius = UDim.new(1, 0)}, reloadframe)
+local reloadfill = create("Frame", {
+    Size = UDim2.fromScale(0, 1),
+    BackgroundColor3 = Color3.new(1, 1, 1),
+    BorderSizePixel = 0,
+}, reloadframe)
+create("UICorner", {CornerRadius = UDim.new(1, 0)}, reloadfill)
+
+local cross = create("Frame", {
+    Name = "crosshair",
+    AnchorPoint = Vector2.new(0.5, 0.5),
+    Position = UDim2.fromScale(0.5, 0.5),
+    Size = UDim2.fromOffset(1, 1),
+    BackgroundTransparency = 1,
+    Visible = false,
+}, gui)
+
+local crossparts = {}
+local function makecrosspart(x, y, w, h, color)
+    local part = create("Frame", {
+        AnchorPoint = Vector2.new(0.5, 0.5),
+        Position = UDim2.fromOffset(x, y),
+        Size = UDim2.fromOffset(w, h),
+        BackgroundColor3 = color,
+        BorderSizePixel = 0,
+    }, cross)
+    table.insert(crossparts, part)
+    return part
+end
+
+makecrosspart(0, -8, 2, 8, Color3.new(1, 1, 1))
+makecrosspart(0, 8, 2, 8, Color3.new(1, 1, 1))
+makecrosspart(-8, 0, 8, 2, Color3.new(1, 1, 1))
+makecrosspart(8, 0, 8, 2, Color3.new(1, 1, 1))
+local center = makecrosspart(0, 0, 2, 2, Color3.new(1, 1, 1))
+
+local function setammo(state)
+    settings.ammo = state
+    hud.Visible = state
+end
+
+local function setreload(state)
+    settings.reload = state
+    if not state then
+        reloadframe.Visible = false
+    end
+end
+
+local function setbullets(state)
+    settings.bullets = state
+end
+
+local function setcrosshair(state)
+    settings.crosshair = state
+    cross.Visible = state
+end
+
+local function setrespawn(state)
+    settings.respawn = state
+end
+
+local function setbetter(state)
+    settings.better = state
+end
+
+local function assembly(char)
+    if not settings.respawn then
+        return
+    end
+    local primary = getcolors()
+    local highlight = Instance.new("Highlight")
+    highlight.Name = "crimson_respawn_effect"
+    highlight.FillColor = primary
+    highlight.OutlineColor = primary
+    highlight.FillTransparency = 0.25
+    highlight.OutlineTransparency = 0
+    highlight.Parent = char
+    task.delay(0.8, function()
+        if highlight.Parent then
+            highlight:Destroy()
+        end
+    end)
+    local root = char:WaitForChild("HumanoidRootPart", 5)
+    if root then
+        local emitter = Instance.new("ParticleEmitter")
+        emitter.Name = "crimson_respawn_particles"
+        emitter.Color = ColorSequence.new(primary)
+        emitter.LightEmission = 0.8
+        emitter.Rate = 0
+        emitter.Lifetime = NumberRange.new(0.35, 0.7)
+        emitter.Speed = NumberRange.new(3, 7)
+        emitter.SpreadAngle = Vector2.new(180, 180)
+        emitter.Size = NumberSequence.new({
+            NumberSequenceKeypoint.new(0, 0.2),
+            NumberSequenceKeypoint.new(1, 0),
+        })
+        emitter.Parent = root
+        emitter:Emit(28)
+        game:GetService("Debris"):AddItem(emitter, 1.2)
+    end
+end
+
+local function addbullet(tool)
+    if not settings.better or not tool or not tool:IsA("Tool") then
+        return
+    end
+    local handle = tool:FindFirstChild("Muzzle", true) or tool:FindFirstChild("Handle")
+    if not handle or not handle:IsA("BasePart") then
+        return
+    end
+    local mouse = lp:GetMouse()
+    local origin = handle.Position
+    local target = mouse.Hit.Position
+    if (target - origin).Magnitude < 1 then
+        return
+    end
+    local a = Instance.new("Attachment")
+    local b = Instance.new("Attachment")
+    local anchor = Instance.new("Part")
+    anchor.Name = "crimson_bullet_anchor"
+    anchor.Anchored = true
+    anchor.CanCollide = false
+    anchor.CanTouch = false
+    anchor.CanQuery = false
+    anchor.Transparency = 1
+    anchor.Size = Vector3.new(0.1, 0.1, 0.1)
+    anchor.CFrame = CFrame.new(target)
+    anchor.Parent = workspace
+    a.Parent = handle
+    b.Parent = anchor
+    local beam = Instance.new("Beam")
+    beam.Name = "crimson_bullet_trail"
+    beam.Attachment0 = a
+    beam.Attachment1 = b
+    beam.FaceCamera = true
+    beam.Width0 = 0.12
+    beam.Width1 = 0.015
+    beam.LightEmission = 1
+    beam.Color = ColorSequence.new(settings.bullets and getcolors() or Color3.new(1, 1, 1))
+    beam.Parent = handle
+    game:GetService("Debris"):AddItem(beam, 0.12)
+    game:GetService("Debris"):AddItem(a, 0.15)
+    game:GetService("Debris"):AddItem(b, 0.15)
+    game:GetService("Debris"):AddItem(anchor, 0.15)
+end
+
+local hooked = {}
+local function hooktool(tool)
+    if not tool:IsA("Tool") or hooked[tool] then
+        return
+    end
+    hooked[tool] = true
+    tool.Activated:Connect(function()
+        addbullet(tool)
+    end)
+end
+
+local function hookchar(char)
+    for _, item in ipairs(char:GetChildren()) do
+        if item:IsA("Tool") then
+            hooktool(item)
+        end
+    end
+    char.ChildAdded:Connect(function(item)
+        if item:IsA("Tool") then
+            hooktool(item)
+        end
+    end)
+    if settings.respawn then
+        task.defer(assembly, char)
+    end
+end
+
+if lp.Character then
+    hookchar(lp.Character)
+end
+track(lp.CharacterAdded:Connect(hookchar))
+
+track(rns.RenderStepped:Connect(function()
+    local primary, secondary = getcolors()
+    hudstroke.Color = primary
+    reloadfill.BackgroundColor3 = primary
+    for i, part in ipairs(crossparts) do
+        part.BackgroundColor3 = i % 2 == 0 and secondary or primary
+    end
+    center.BackgroundColor3 = secondary
+
+    local tool = gettool()
+    if tool ~= activeTool then
+        activeTool = tool
+        lastammo = nil
+        reloadstart = nil
+    end
+
+    if settings.ammo or settings.reload then
+        local current, maximum = readammo(tool)
+        if settings.ammo then
+            hud.Visible = true
+            ammoline.Text = current and (tostring(current) .. " / " .. tostring(maximum or "?")) or "-- / --"
+            weaponline.Text = tool and tool.Name or "no weapon"
+        end
+        if current ~= nil and lastammo ~= nil and current > lastammo and tool then
+            reloadstart = os.clock()
+            reloadtime = getreloadtime(tool)
+        end
+        if current ~= nil then
+            lastammo = current
+        end
+        if settings.reload and reloadstart then
+            local alpha = math.clamp((os.clock() - reloadstart) / reloadtime, 0, 1)
+            reloadframe.Visible = alpha < 1
+            reloadfill.Size = UDim2.fromScale(alpha, 1)
+            if alpha >= 1 then
+                reloadstart = nil
+            end
+        elseif settings.reload then
+            reloadframe.Visible = false
+        end
+    else
+        hud.Visible = false
+        reloadframe.Visible = false
+    end
+end))
 
 api.header("visual", nextord())
-api.toggle("esp highlight", nextord(), false, function(s) cfg.esp = s; if not s then vismod.clrall() end end)
-api.toggle("team colors", nextord(), true, function(s) cfg.teamcolors = s end)
-api.toggle("esp boxes", nextord(), false, function(s) cfg.espboxes = s end)
-api.toggle("esp health bars", nextord(), true, function(s) cfg.esphealth = s end)
-api.toggle("esp weapon", nextord(), false, function(s) cfg.espweapon = s end)
-api.toggle("tracers", nextord(), false, function(s) cfg.tracers = s end)
-local tror = { "bottom", "center", "cursor" }
-local tridx = 1
-local trbtn = api.button("tracer origin: bottom", nextord(), function()
-	tridx = (tridx % #tror) + 1
-	cfg.tracerorigin = tror[tridx]
-	trbtn.Text = "tracer origin: " .. cfg.tracerorigin
-end)
-api.toggle("target snap line", nextord(), false, function(s) cfg.snaptar = s end)
+api.toggle("custom ammo counter", nextord(), false, setammo)
+api.toggle("reload timer bar", nextord(), false, setreload)
 
 api.header("effects", nextord())
-api.toggle("colorful bullets", nextord(), false, function(s) cfg.colorfulbullets = s end)
-api.toggle("better bullets", nextord(), false, function(s) cfg.betterbullets = s end)
-api.toggle("custom crosshair", nextord(), false, function(s) cfg.crosshair = s end)
-local chor = { "cross", "t-cross", "dot" }
-local chidx = 1
-local chbtn = api.button("crosshair style: cross", nextord(), function()
-	chidx = (chidx % #chor) + 1
-	cfg.crosshairstyle = chor[chidx]
-	chbtn.Text = "crosshair style: " .. cfg.crosshairstyle
-end)
-api.slider("crosshair gap", nextord(), 0, 20, 5, 1, "%dpx", function(v) cfg.crosshairgap = v end)
-api.toggle("hitmarker", nextord(), false, function(s) cfg.hitmarker = s end)
-api.toggle("kill effect", nextord(), false, function(s) cfg.killeffect = s end)
-local keor = { "shatter", "explosion", "vortex", "ascension" }
-local keidx = 1
-local kebtn = api.button("kill effect style: shatter", nextord(), function()
-	keidx = (keidx % #keor) + 1
-	cfg.killeffectstyle = keor[keidx]
-	kebtn.Text = "kill effect style: " .. cfg.killeffectstyle
-end)
-api.toggle("respawn effect", nextord(), false, function(s) cfg.respawneffect = s end)
+api.toggle("colorful bullets", nextord(), false, setbullets)
+api.toggle("better bullets", nextord(), false, setbetter)
+api.toggle("custom crosshair", nextord(), false, setcrosshair)
+api.toggle("respawn assembly", nextord(), false, setrespawn)
 
-api.header("locations", nextord())
-for _, l in ipairs(locs) do
-	api.button("tp: " .. l[1], nextord(), function()
-		tptoloc(l[2])
-	end)
-end
+api.header("vehicles controls", nextord())
+api.button("coming soon", nextord(), function()
+end)
 
 api.header("configs", nextord())
 api.button("reset all settings", nextord(), function()
-	for k, v in pairs(defaults) do
-		cfg[k] = v
-	end
-	noclip.set(false)
-	invis.set(false)
-	autocrim.set(false)
-	tasemod.set(false)
-	antiinvis.set(false)
-	antikillmod.set(false)
-	tkmod.set(false)
-	vismod.clrall()
-	updatefov()
-	local _, h, r = getchar()
-	if h then
-		h.WalkSpeed = 16
-		h.AutoRotate = true
-	end
-	if r then
-		clrvel(r)
-	end
+    setammo(false)
+    setreload(false)
+    setbullets(false)
+    setbetter(false)
+    setcrosshair(false)
+    setrespawn(false)
+    lastammo = nil
+    reloadstart = nil
 end)
+
+table.insert(api.connections, {
+    Disconnect = function()
+        for _, obj in ipairs(objects) do
+            pcall(function()
+                obj:Destroy()
+            end)
+        end
+        for _, conn in ipairs(conns) do
+            pcall(function()
+                conn:Disconnect()
+            end)
+        end
+    end
+})
