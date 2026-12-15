@@ -1,6 +1,6 @@
 local g = getgenv and getgenv() or _G
 local is_reboot = false
-local ver = "4.5"
+local ver = "4.6"
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
 	is_reboot = true
@@ -3018,7 +3018,7 @@ task.spawn(function()
 	end
 
 	logline("[hub]/ready")
-    print("crimson lib V"..ver)
+    print("[hub] crimson lib V"..ver)
 	task.wait(0.6)
 
 	local fade = tweenservice:Create(loglabel, TweenInfo.new(0.5), {TextTransparency = 1})
