@@ -8,10 +8,18 @@ local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
 local Teams = game:GetService("Teams")
 local HttpService = game:GetService("HttpService")
-local ver = "5"
+local ver = "6"
 
 local LocalPlayer = api.player or Players.LocalPlayer
 local mousehidden = false
+
+local function hubwarn(msg)
+	warn("[hub] " .. tostring(msg))
+end
+
+local function huberr(msg)
+	error("[hub] " .. tostring(msg), 0)
+end
 
 local function safefn(fn, fb)
 	if type(fn) == "function" then
@@ -1506,26 +1514,42 @@ local function updateSilentAimFOV()
 end
 
 local function spwnwhitebullet(orig, endpos)
-    if not Settings.ShowRealBulletPath then return end
-	if typeof(orig) ~= "Vector3" or typeof(endpos) ~= "Vector3" then return end
+	if not Settings.ShowRealBulletPath then
+		hubwarn("spwnwhitebullet skipped: ShowRealBulletPath is false")
+		return
+	end
+	if typeof(orig) ~= "Vector3" or typeof(endpos) ~= "Vector3" then
+		huberr("spwnwhitebullet invalid Vector3 args: orig=" .. typeof(orig) .. " endpos=" .. typeof(endpos))
+		return
+	end
 	local dist = (endpos - orig).Magnitude
-	if dist < 0.2 or dist > 2500 then return end
-	local mid = (orig + endpos) * 0.5
-	local b = mk("Part", {
-		Name = "Crimson_RealBulletWhite",
-		Anchored = true,
-		CanCollide = false,
-		CanQuery = false,
-		CanTouch = false,
-		CastShadow = false,
-		Material = Enum.Material.Neon,
-		Color = Color3.new(1, 1, 1),
-		Transparency = 0.25,
-		Size = Vector3.new(0.14, 0.14, dist),
-		CFrame = CFrame.lookAt(mid, endpos),
-	}, Workspace.CurrentCamera or Workspace)
-	task.delay(0.65, function()
-		if b and b.Parent then pcall(function() b:Destroy() end) end
+	if dist <= 0.01 then
+		hubwarn("spwnwhitebullet distance too small: " .. tostring(dist))
+		return
+	end
+	local ok, part = pcall(function()
+		local p = Instance.new("Part")
+		p.Name = "Crimson_RealBulletWhite"
+		p.Anchored = true
+		p.CanCollide = false
+		p.CanTouch = false
+		p.CanQuery = false
+		p.Material = Enum.Material.Neon
+		p.Color = Color3.fromRGB(255, 255, 255)
+		p.Size = Vector3.new(0.12, 0.12, dist)
+		p.CFrame = CFrame.lookAt(orig, endpos) * CFrame.new(0, 0, -dist * 0.5)
+		p.Parent = workspace
+		return p
+	end)
+	if not ok or not part then
+		huberr("spwnwhitebullet failed to create part: " .. tostring(part))
+		return
+	end
+	hubwarn("spwnwhitebullet spawned len=" .. string.format("%.2f", dist))
+	task.delay(2, function()
+		if part and part.Parent then
+			part:Destroy()
+		end
 	end)
 end
 
@@ -1551,68 +1575,77 @@ local SilentAim = (function()
 		end
 		return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
 	end
-	local function vischeck(orig, tpart, tchar)
-		if not Settings.SilentAimWallCheck then return true end
-		local mchar = LocalPlayer.Character
-		if not mchar or not tpart or not tchar then return false end
-		local tpos = tpart.Position
-		if (tpos - orig).Magnitude <= 2 then return true end
-		local rp = RaycastParams.new()
-		rp.FilterType = Enum.RaycastFilterType.Exclude
-		rp.RespectCanCollide = false
-		rp.IgnoreWater = true
-		local ign = { mchar, Workspace.CurrentCamera }
-		local rign = Workspace:FindFirstChild("RayIgnore")
-		if rign then table.insert(ign, rign) end
-		rp.FilterDescendantsInstances = ign
-		local cur = orig
-		for _ = 1, 10 do
-			local dir = tpos - cur
-			if dir.Magnitude < 0.8 then return true end
-			local hit = Workspace:Raycast(cur, dir, rp)
-			local inst = hit and hit.Instance
-			if not inst or inst:IsDescendantOf(tchar) then return true end
-			local acc = inst:FindFirstAncestorOfClass("Accessory")
-			local mdl = inst:FindFirstAncestorOfClass("Model")
-			local ohum = mdl and mdl ~= tchar and mdl:FindFirstChildOfClass("Humanoid")
-			local n = inst.Name:lower()
-			local pass = (inst.Transparency >= 0.9) or n:find("nf_") or n:find("trigger") or n:find("zone") or n:find("spawn") or acc ~= nil or ohum ~= nil
-			if not pass then return false end
-			table.insert(ign, acc or mdl or inst)
-			rp.FilterDescendantsInstances = ign
-			cur = hit.Position + dir.Unit * 0.05
-		end
+	local function vischeck(frompos, targetpart, targetchar)
+	if not Settings.WallCheck then
+		return true
+	end
+	if typeof(frompos) ~= "Vector3" or not targetpart or not targetpart:IsA("BasePart") then
+		huberr("vischeck invalid args")
 		return false
 	end
-	local rtime, rok, rplr, rpart = 0, false, nil, nil
-	local function gt()
-		if not Settings.SilentAim then return nil, nil end
-		local char, hum = getCharacter()
-		local cam = Workspace.CurrentCamera
-		if not char or not hum or hum.Health <= 0 or not cam then return nil, nil end
-		local mpos = getCrosshairPos()
-		local bdist = tonumber(Settings.SilentAimFOV) or 180
-		local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
-		local orig = head and head.Position or cam.CFrame.Position
-		local bp, bpart = nil, nil
-		for _, p in ipairs(Players:GetPlayers()) do
-			if p ~= LocalPlayer and p.Parent then
-				local tc = p.Character
-				local th = tc and tc:FindFirstChildOfClass("Humanoid")
-				if tc and th and th.Health > 0 and not (Settings.SilentAimTeamCheck and isUnkillableTarget(p)) and not hasShield(tc, false) then
-					local part = gtpart(tc)
-					if part then
-						local sp = cam:WorldToViewportPoint(part.Position)
-						local d = sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - mpos).Magnitude or math.huge
-						if d <= bdist and vischeck(orig, part, tc) then
-							bdist, bp, bpart = d, p, part
+	local rp = RaycastParams.new()
+	rp.FilterType = Enum.RaycastFilterType.Exclude
+	rp.IgnoreWater = true
+	rp.RespectCanCollide = false
+	local ign = {}
+	if lp.Character then
+		table.insert(ign, lp.Character)
+	end
+	if targetchar then
+		table.insert(ign, targetchar)
+	end
+	rp.FilterDescendantsInstances = ign
+	local dir = targetpart.Position - frompos
+	local res = workspace:Raycast(frompos, dir, rp)
+	if not res then
+		return true
+	end
+	local hit = res.Instance
+	if hit and hit:IsDescendantOf(targetchar) then
+		return true
+	end
+	if hit and (hit.Transparency >= 0.9 or hit:FindFirstAncestorOfClass("Accessory") or hit:FindFirstAncestorOfClass("Model") and hit:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid")) then
+		return true
+	end
+	hubwarn("vischeck blocked by: " .. (hit and hit:GetFullName() or "unknown"))
+	return false
+end
+
+local function gt()
+	local cam = workspace.CurrentCamera
+	if not cam then
+		huberr("gt missing CurrentCamera")
+		return nil
+	end
+	local cpos = getCrosshairPos and getCrosshairPos() or Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
+	local fov = Settings.SilentAimFOV or 180
+	local bestpart = nil
+	local bestdist = fov
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= lp and plr.Character then
+			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
+			local part = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
+			if hum and hum.Health > 0 and part then
+				local sp, onscr = cam:WorldToViewportPoint(part.Position)
+				if onscr and sp.Z > 0 then
+					local d = (Vector2.new(sp.X, sp.Y) - cpos).Magnitude
+					if d <= bestdist then
+						if vischeck(cam.CFrame.Position, part, plr.Character) then
+							bestdist = d
+							bestpart = part
 						end
 					end
 				end
 			end
 		end
-		return bp, bpart
 	end
+	if not bestpart then
+		hubwarn("gt found no valid target in fov=" .. tostring(fov))
+	else
+		hubwarn("gt locked part=" .. bestpart:GetFullName())
+	end
+	return bestpart
+end
 	local function gshot()
 		if not Settings.SilentAim then return nil, nil end
 		local now = os.clock()
@@ -1679,8 +1712,23 @@ local SilentAim = (function()
 	end
 	local env = (typeof(getgenv) == "function" and getgenv()) or _G
 	local function isself()
-		return env._NF_InternalFire == true or (typeof(checkcaller) == "function" and checkcaller())
+	if env._NF_InternalFire == true then
+		hubwarn("isself true via _NF_InternalFire")
+		return true
 	end
+	if typeof(checkcaller) == "function" then
+		local ok, res = pcall(checkcaller)
+		if not ok then
+			huberr("checkcaller threw error: " .. tostring(res))
+			return false
+		end
+		if res then
+			hubwarn("isself true via checkcaller")
+			return true
+		end
+	end
+	    return false
+    end
 	local function wrapfn(fn)
 		return (typeof(newcclosure) == "function" and newcclosure(fn)) or fn
 	end
@@ -1750,41 +1798,72 @@ local SilentAim = (function()
 	end
 	htracers()
 	trackConn(LocalPlayer.CharacterAdded:Connect(function() task.wait(0.2); htracers() end))
-	if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" and not env._Crimson_SilentHookedV3 then
-		local inhook = false
-		pcall(function()
-			local oldnc
-			oldnc = hookmetamethod(game, "__namecall", wrapfn(function(self, ...)
-				local gs = _G.Settings
-				if not inhook and not isself() and typeof(self) == "Instance" then
-					local m = getnamecallmethod()
-					if m == "FireServer" and self.ClassName == "RemoteEvent" and self.Name == "ShootEvent" then
-						if gs and gs.SilentAim then
-							inhook = true
-							local ok, rw = pcall(env._Crimson_SilentShoot, ...)
-							inhook = false
-							if ok and rw then return oldnc(self, rw, select(2, ...)) end
-						end
-					elseif gs and gs.SilentAim then
-						if m == "Raycast" and self.ClassName == "Workspace" then
-							local orig, dir = ...
-							inhook = true
-							local ok, nd = pcall(env._Crimson_SilentRay, orig, dir)
-							inhook = false
-							if ok and nd then return oldnc(self, orig, nd, select(3, ...)) end
-						elseif (m == "FindPartOnRayWithIgnoreList" or m == "FindPartOnRayWithWhitelist" or m == "FindPartOnRay") and self.ClassName == "Workspace" then
-							local ray = ...
-							inhook = true
-							local ok, nd = pcall(function() return typeof(ray) == "Ray" and env._Crimson_SilentRay(ray.Origin, ray.Direction) end)
-							inhook = false
-							if ok and nd then return oldnc(self, Ray.new(ray.Origin, nd), select(2, ...)) end
+		if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" then
+		if env._Crimson_SilentHookedV3 then
+			hubwarn("__namecall hook already active (_Crimson_SilentHookedV3 = true)")
+		else
+			local inhook = false
+			local hok, herr = pcall(function()
+				local oldnc
+				oldnc = hookmetamethod(game, "__namecall", wrapfn(function(self, ...)
+					local gs = _G.Settings
+					if not inhook and not isself() and typeof(self) == "Instance" then
+						local m = getnamecallmethod()
+						if m == "FireServer" and self.ClassName == "RemoteEvent" and self.Name == "ShootEvent" then
+							hubwarn("ShootEvent intercepted | SilentAim=" .. tostring(gs and gs.SilentAim))
+							if gs and gs.SilentAim then
+								inhook = true
+								local ok, rw = pcall(env._Crimson_SilentShoot, ...)
+								inhook = false
+								if not ok then
+									huberr("_Crimson_SilentShoot error: " .. tostring(rw))
+								elseif rw then
+									hubwarn("_Crimson_SilentShoot redirected shot")
+									return oldnc(self, rw, select(2, ...))
+								else
+									hubwarn("_Crimson_SilentShoot returned nil")
+								end
+							end
+						elseif gs and gs.SilentAim then
+							if m == "Raycast" and self.ClassName == "Workspace" then
+								local orig, dir = ...
+								inhook = true
+								local ok, nd = pcall(env._Crimson_SilentRay, orig, dir)
+								inhook = false
+								if not ok then
+									huberr("_Crimson_SilentRay error: " .. tostring(nd))
+								elseif nd then
+									hubwarn("_Crimson_SilentRay redirected Raycast")
+									return oldnc(self, orig, nd, select(3, ...))
+								end
+							elseif (m == "FindPartOnRayWithIgnoreList" or m == "FindPartOnRayWithWhitelist" or m == "FindPartOnRay") and self.ClassName == "Workspace" then
+								local ray = ...
+								inhook = true
+								local ok, nd = pcall(function()
+									return typeof(ray) == "Ray" and env._Crimson_SilentRay(ray.Origin, ray.Direction)
+								end)
+								inhook = false
+								if not ok then
+									huberr("_Crimson_SilentRay legacy error: " .. tostring(nd))
+								elseif nd then
+									hubwarn("_Crimson_SilentRay redirected legacy Ray")
+									return oldnc(self, Ray.new(ray.Origin, nd), select(2, ...))
+								end
+							end
 						end
 					end
-				end
-				return oldnc(self, ...)
-			end))
-			env._Crimson_SilentHookedV3 = true
-		end)
+					return oldnc(self, ...)
+				end))
+				env._Crimson_SilentHookedV3 = true
+			end)
+			if not hok then
+				huberr("hookmetamethod __namecall failed: " .. tostring(herr))
+			else
+				hubwarn("hookmetamethod __namecall hooked successfully")
+			end
+		end
+	else
+		huberr("hookmetamethod or getnamecallmethod unavailable on executor")
 	end
 	return { GetTarget = gt }
 end)()
@@ -3115,4 +3194,4 @@ api.button("reset all settings", nextord(), function()
 	applySettingsTable(DefaultSettings)
 end)
 
-print("[hub] 155615604.V"..ver)
+print("[hub] 155615604.moduleVer/"..ver)
