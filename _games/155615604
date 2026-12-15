@@ -110,6 +110,7 @@ local DefaultSettings = {
 
 	ColorfulBullets = true,
 	BetterBullets = false,
+    ShowRealBulletPath = false,
 	CustomCrosshair = false,
 	CrosshairStyle = "Cross",
 	CrosshairGap = 5,
@@ -1351,6 +1352,32 @@ local function predictAimPosition(targetPart)
 	return pos + hVel * 0.05
 end
 
+local function drawrealbulletpath(origin, targetpos)
+	if not Settings.ShowRealBulletPath or typeof(origin) ~= "Vector3" or typeof(targetpos) ~= "Vector3" then return end
+	local dist = (targetpos - origin).Magnitude
+	if dist < 0.2 or dist > 2500 then return end
+	local primary = getThemeColors()
+	local mid = (origin + targetpos) * 0.5
+	local part = mk("Part", {
+		Name = "Crimson_RealBulletPath",
+		Anchored = true,
+		CanCollide = false,
+		CanQuery = false,
+		CanTouch = false,
+		CastShadow = false,
+		Material = Enum.Material.Neon,
+		Color = primary,
+		Transparency = 0.5,
+		Size = Vector3.new(0.12, 0.12, dist),
+		CFrame = CFrame.lookAt(mid, targetpos),
+	}, Workspace.CurrentCamera or Workspace)
+	task.delay(0.65, function()
+		if part and part.Parent then
+			pcall(function() part:Destroy() end)
+		end
+	end)
+end
+
 local function fireCleanShootEvent(shootEvent, tool, origin, targetPos, targetPart, bulletCount)
 	if not shootEvent or not origin or not targetPos then return false end
 	local env = (typeof(getgenv) == "function" and getgenv()) or _G
@@ -1479,9 +1506,9 @@ end
 
 local SilentAim = (function()
 	local BODY_GROUPS = {
-		Arms = { "Right Arm", "Left Arm", "RightUpperArm", "LeftUpperArm" },
-		Legs = { "Right Leg", "Left Leg", "RightUpperLeg", "LeftUpperLeg" },
-		Random = { "Head", "Torso", "UpperTorso", "Right Arm", "Left Arm", "Right Leg", "Left Leg" },
+		Arms = {"Right Arm", "Left Arm", "RightUpperArm", "LeftUpperArm"},
+		Legs = {"Right Leg", "Left Leg", "RightUpperLeg", "LeftUpperLeg"},
+		Random = {"Head", "Torso", "UpperTorso", "Right Arm", "Left Arm", "Right Leg", "Left Leg"},
 	}
 	local function getTargetPart(char)
 		if not char then return nil end
@@ -1505,9 +1532,15 @@ local SilentAim = (function()
 		if not myChar or not targetPart or not targetChar then return false end
 		local rp = RaycastParams.new()
 		rp.FilterType = Enum.RaycastFilterType.Exclude
-		rp.FilterDescendantsInstances = { myChar, Workspace.CurrentCamera }
+		rp.RespectCanCollide = true
+		rp.IgnoreWater = true
+		rp.FilterDescendantsInstances = { myChar, targetChar, Workspace.CurrentCamera }
 		local hit = Workspace:Raycast(origin, targetPart.Position - origin, rp)
-		return not hit or hit.Instance:IsDescendantOf(targetChar)
+		if not hit or not hit.Instance then return true end
+		local acc = hit.Instance:FindFirstAncestorOfClass("Accessory")
+		local mdl = hit.Instance:FindFirstAncestorOfClass("Model")
+		local otherhum = mdl and mdl:FindFirstChildOfClass("Humanoid")
+		return acc ~= nil or otherhum ~= nil or hit.Instance.Transparency >= 0.85
 	end
 
 	local function getTarget()
@@ -1549,6 +1582,7 @@ local SilentAim = (function()
 		if type(bullets) ~= "table" then return nil end
 		local targetPos = predictAimPosition(targetPart) or targetPart.Position
 		if typeof(bullets[1]) == "Vector3" then
+			drawrealbulletpath(bullets[1], targetPos)
 			return { bullets[1], targetPos, targetPart }
 		end
 		local out = {}
@@ -1557,9 +1591,11 @@ local SilentAim = (function()
 				if b.Hit ~= nil or b.RayObject ~= nil or b.Cframe ~= nil then
 					local orig = (typeof(b.RayObject) == "Ray" and b.RayObject.Origin) or fallbackOrig
 					local dir = targetPos - orig
+					drawrealbulletpath(orig, targetPos)
 					out[k] = { RayObject = Ray.new(orig, dir), Distance = dir.Magnitude, Cframe = CFrame.new(orig, targetPos), Hit = targetPart }
 				elseif b[1] ~= nil then
 					local orig = typeof(b[1]) == "Vector3" and b[1] or fallbackOrig
+					drawrealbulletpath(orig, targetPos)
 					out[k] = { orig, targetPos, targetPart }
 				else
 					out[k] = b
@@ -1585,20 +1621,18 @@ local SilentAim = (function()
 	end
 
 	env._Crimson_SilentRay = function(orig, dir)
-		if not Settings.SilentAim or typeof(orig) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 25 then return nil end
-		local char, _, root = getCharacter()
+		if not Settings.SilentAim or typeof(orig) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 5 then return nil end
+		local char = LocalPlayer.Character
 		local tool = char and char:FindFirstChildOfClass("Tool")
 		local cam = Workspace.CurrentCamera
 		if not tool or not isGun(tool) or not cam then return nil end
-		local head = char:FindFirstChild("Head")
-		local near = (head and (orig - head.Position).Magnitude < 25) or (root and (orig - root.Position).Magnitude < 25) or ((orig - cam.CFrame.Position).Magnitude < 25)
-		if not near then return nil end
 		local _, part = getShotTarget()
 		if not part then return nil end
 		local aimPos = predictAimPosition(part) or part.Position
 		local toTarget = aimPos - orig
 		if toTarget.Magnitude < 0.01 then return nil end
-		return toTarget.Unit * math.max(dir.Magnitude, toTarget.Magnitude + 5)
+		drawrealbulletpath(orig, aimPos)
+		return toTarget.Unit * math.max(dir.Magnitude, toTarget.Magnitude + 10)
 	end
 
 	if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" and not env._Crimson_SilentHookedV2 then
@@ -2786,6 +2820,7 @@ Controls.SilentTargetSnap = api.toggle("silent aim target line", nextord(), Sett
 api.header("effects", nextord())
 Controls.ColorfulBullets = api.toggle("colorful bullets", nextord(), Settings.ColorfulBullets, function(s) Settings.ColorfulBullets = s end)
 Controls.BetterBullets = api.toggle("better bullets", nextord(), Settings.BetterBullets, function(s) Settings.BetterBullets = s end)
+Controls.ShowRealBulletPath = api.toggle("silent aim trajectory", nextord(), Settings.ShowRealBulletPath, function(s) Settings.ShowRealBulletPath = s end)
 Controls.CustomCrosshair = api.toggle("custom crosshair", nextord(), Settings.CustomCrosshair, function(s) Settings.CustomCrosshair = s end)
 Controls.CrosshairStyle = makeCycleButton("crosshair style", { "Cross", "Dot", "T-Cross" }, Settings.CrosshairStyle, function(v) Settings.CrosshairStyle = v end)
 Controls.CrosshairGap = api.slider("crosshair gap", nextord(), 1, 16, Settings.CrosshairGap, 1, "%d px", function(v) Settings.CrosshairGap = v end)
