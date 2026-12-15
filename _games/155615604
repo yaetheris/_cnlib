@@ -1515,38 +1515,39 @@ end
 
 local function spwnwhitebullet(orig, endpos)
 	if not Settings.ShowRealBulletPath then
-		hubwarn("spwnwhitebullet skipped: ShowRealBulletPath is false")
 		return
 	end
 	if typeof(orig) ~= "Vector3" or typeof(endpos) ~= "Vector3" then
-		huberr("spwnwhitebullet invalid Vector3 args: orig=" .. typeof(orig) .. " endpos=" .. typeof(endpos))
 		return
 	end
 	local dist = (endpos - orig).Magnitude
 	if dist <= 0.01 then
-		hubwarn("spwnwhitebullet distance too small: " .. tostring(dist))
 		return
 	end
 	local ok, part = pcall(function()
 		local p = Instance.new("Part")
-		p.Name = "Crimson_RealBulletWhite"
+		p.Name = "whitetrace"
 		p.Anchored = true
 		p.CanCollide = false
 		p.CanTouch = false
 		p.CanQuery = false
+		p.CastShadow = false
 		p.Material = Enum.Material.Neon
 		p.Color = Color3.fromRGB(255, 255, 255)
-		p.Size = Vector3.new(0.12, 0.12, dist)
+		p.Transparency = 0.45
+		p.Size = Vector3.new(0.08, 0.08, dist)
 		p.CFrame = CFrame.lookAt(orig, endpos) * CFrame.new(0, 0, -dist * 0.5)
-		p.Parent = workspace
+		p.Parent = Workspace.CurrentCamera or Workspace
 		return p
 	end)
 	if not ok or not part then
-		huberr("spwnwhitebullet failed to create part: " .. tostring(part))
 		return
 	end
-	hubwarn("spwnwhitebullet spawned len=" .. string.format("%.2f", dist))
-	task.delay(2, function()
+	local tw = TweenService:Create(part, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Transparency = 1
+	})
+	tw:Play()
+	tw.Completed:Connect(function()
 		if part and part.Parent then
 			part:Destroy()
 		end
