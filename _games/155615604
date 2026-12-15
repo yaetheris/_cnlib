@@ -11,11 +11,35 @@ local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = api.player or Players.LocalPlayer
 
-local create = api.create
-local paint = api.paint
-local roundable = api.roundable
-local accent = api.accent
-local tweenservice = api.tween
+local function safefn(fn, fb)
+	if type(fn) == "function" then
+		return fn
+	end
+	return fb
+end
+
+local function mk(cls, props, parent)
+	local inst = Instance.new(cls)
+	if props then
+		for k, v in pairs(props) do
+			inst[k] = v
+		end
+	end
+	if parent then inst.Parent = parent end
+	return inst
+end
+
+local create = safefn(api.create, function(cls, props, parent)
+	return mk(cls, props, parent)
+end)
+local paint = safefn(api.paint, function() end)
+local roundable = safefn(api.roundable, function(inst, rad)
+	if inst then
+		mk("UICorner", { CornerRadius = UDim.new(0, rad or 8) }, inst)
+	end
+end)
+local accent = safefn(api.accent, function() end)
+local tweenservice = (type(api.tween) == "table" and api.tween) or TweenService
 
 local function trackConn(conn)
 	if conn and api.connections then
@@ -26,8 +50,10 @@ end
 
 local function getThemeColors()
 	if type(api.getcolors) == "function" then
-		local p, s = api.getcolors()
-		return p or Color3.fromRGB(220, 45, 75), s or Color3.fromRGB(140, 25, 45)
+		local ok, p, s = pcall(api.getcolors)
+		if ok then
+			return p or Color3.fromRGB(220, 45, 75), s or Color3.fromRGB(140, 25, 45)
+		end
 	end
 	return Color3.fromRGB(220, 45, 75), Color3.fromRGB(140, 25, 45)
 end
@@ -105,17 +131,6 @@ local function getCharacter()
 	local char = LocalPlayer.Character
 	if not char then return nil, nil, nil end
 	return char, char:FindFirstChildOfClass("Humanoid"), char:FindFirstChild("HumanoidRootPart")
-end
-
-local function mk(cls, props, parent)
-	local inst = Instance.new(cls)
-	if props then
-		for k, v in pairs(props) do
-			inst[k] = v
-		end
-	end
-	if parent then inst.Parent = parent end
-	return inst
 end
 
 local function resetVel(root)
@@ -1608,14 +1623,14 @@ local WeaponHUD = (function()
 			BorderSizePixel = 0,
 			Visible = false,
 		}, sg)
-		if roundable then roundable(frame, 8) else mk("UICorner", { CornerRadius = UDim.new(0, 8) }, frame) end
+		roundable(frame, 8)
 
 		ammoStroke = mk("UIStroke", { Thickness = 1.2, Color = primary, Transparency = 0.2 }, frame)
-		if paint then paint(ammoStroke, "Color", "primary", 0.2) end
+		paint(ammoStroke, "Color", "primary", 0.2)
 
 		ammoAccent = mk("Frame", { Size = UDim2.new(0, 3, 1, 0), Position = UDim2.new(0, 0, 0, 0), BackgroundColor3 = primary, BorderSizePixel = 0 }, frame)
-		if paint then paint(ammoAccent, "BackgroundColor3", "primary", 0) end
-		if accent then accent(ammoAccent, 0) end
+		paint(ammoAccent, "BackgroundColor3", "primary", 0)
+		accent(ammoAccent, 0)
 
 		ammoNameLbl = mk("TextLabel", {
 			Size = UDim2.new(1, -20, 0, 14),
@@ -1661,7 +1676,7 @@ local WeaponHUD = (function()
 
 		ammoBar = mk("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = primary, BorderSizePixel = 0 }, bg)
 		mk("UICorner", { CornerRadius = UDim.new(1, 0) }, ammoBar)
-		local grad = mk("UIGradient", { Color = ColorSequence.new(primary, secondary) }, ammoBar)
+		mk("UIGradient", { Color = ColorSequence.new(primary, secondary) }, ammoBar)
 		ammoBar:SetAttribute("HasGrad", true)
 
 		ammoFrame = frame
@@ -1684,13 +1699,13 @@ local WeaponHUD = (function()
 			BorderSizePixel = 0,
 			Visible = false,
 		}, sg)
-		if roundable then roundable(frame, 6) else mk("UICorner", { CornerRadius = UDim.new(0, 6) }, frame) end
+		roundable(frame, 6)
 
 		reloadStroke = mk("UIStroke", { Thickness = 1.1, Color = primary, Transparency = 0.25 }, frame)
-		if paint then paint(reloadStroke, "Color", "primary", 0.2) end
+		paint(reloadStroke, "Color", "primary", 0.2)
 
 		reloadAccent = mk("Frame", { Size = UDim2.new(0, 3, 1, 0), BackgroundColor3 = primary, BorderSizePixel = 0 }, frame)
-		if paint then paint(reloadAccent, "BackgroundColor3", "primary", 0) end
+		paint(reloadAccent, "BackgroundColor3", "primary", 0)
 
 		reloadTitleLbl = mk("TextLabel", {
 			Size = UDim2.new(1, -16, 0, 12),
@@ -2005,7 +2020,7 @@ local BulletEffects = (function()
 	end))
 
 	trackConn(UserInputService.InputBegan:Connect(function(input, gpe)
-		if not gpe and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch) and isHoldingGun() then
+		if not gpe and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and isHoldingGun() then
 			markLocalShot()
 		end
 	end))
