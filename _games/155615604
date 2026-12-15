@@ -10,6 +10,7 @@ local Teams = game:GetService("Teams")
 local HttpService = game:GetService("HttpService")
 
 local LocalPlayer = api.player or Players.LocalPlayer
+local mousehidden = false
 
 local function safefn(fn, fb)
 	if type(fn) == "function" then
@@ -150,6 +151,20 @@ local function getSafeGuiParent()
 		return core
 	end
 	return LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:FindFirstChild("PlayerGui")
+end
+
+local function setcrosshairmouse(hide)
+	if hide and not mousehidden then
+		mousehidden = true
+		pcall(function()
+			userinput.MouseIconEnabled = false
+		end)
+	elseif not hide and mousehidden then
+		mousehidden = false
+		pcall(function()
+			userinput.MouseIconEnabled = true
+		end)
+	end
 end
 
 local function getCrosshairPos()
@@ -2250,6 +2265,7 @@ local VisualExtras = (function()
 		local mousePos = getCrosshairPos()
 
 		crosshairRoot.Visible = Settings.CustomCrosshair == true
+        setcrosshairmouse(crosshairRoot.Visible)
 		if crosshairRoot.Visible then
 			local style = Settings.CrosshairStyle or "Cross"
 			local gap = (tonumber(Settings.CrosshairGap) or 5) + ((UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (now - lastFireAt) < 0.12) and 3 or 0)
@@ -2798,6 +2814,7 @@ local function applySettingsTable(tbl)
 	AntiInvis.Set(Settings.AntiInvis)
 	AutoCriminal.Set(Settings.AutoCriminal)
 	DamageNumbers.Set(Settings.DamageNumbers)
+    setcrosshairmouse(Settings.CustomCrosshair == true)
 	WeaponHUD.Update()
 end
 
@@ -2866,5 +2883,6 @@ end)
 
 api.button("reset all settings", nextord(), function()
 	TargetKiller.Set(false)
+    setcrosshairmouse(Settings.CustomCrosshair == true)
 	applySettingsTable(DefaultSettings)
 end)
