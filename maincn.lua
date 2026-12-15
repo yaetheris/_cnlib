@@ -1,6 +1,6 @@
 local g = getgenv and getgenv() or _G
 local is_reboot = false
-local ver = "3.6"
+local ver = "3.8"
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
 	is_reboot = true
@@ -1255,6 +1255,9 @@ if activegameurl then
 		roundable = roundable,
 		accent = accent,
 		tween = tweenservice,
+		getcolors = function()
+			return primary, secondary
+        end,
 		header = function(text, order)
 			return makeheader(gamescroll, text, order or 1)
 		end,
