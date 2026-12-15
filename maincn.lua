@@ -1,6 +1,6 @@
 local g = getgenv and getgenv() or _G
 local is_reboot = false
-local ver = "4.1"
+local ver = "4.2"
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
 	is_reboot = true
