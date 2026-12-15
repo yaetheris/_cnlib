@@ -157,12 +157,12 @@ local function setcrosshairmouse(hide)
 	if hide and not mousehidden then
 		mousehidden = true
 		pcall(function()
-			userinput.MouseIconEnabled = false
+			UserInputService.MouseIconEnabled = false
 		end)
 	elseif not hide and mousehidden then
 		mousehidden = false
 		pcall(function()
-			userinput.MouseIconEnabled = true
+			UserInputService.MouseIconEnabled = true
 		end)
 	end
 end
@@ -1545,8 +1545,63 @@ local SilentAim = (function()
 		return getTarget()
 	end
 
+	local function rewriteBullets(bullets, fallbackOrig, targetPart)
+		if type(bullets) ~= "table" then return nil end
+		local targetPos = predictAimPosition(targetPart) or targetPart.Position
+		if typeof(bullets[1]) == "Vector3" then
+			return { bullets[1], targetPos, targetPart }
+		end
+		local out = {}
+		for k, b in pairs(bullets) do
+			if type(b) == "table" then
+				if b.Hit ~= nil or b.RayObject ~= nil or b.Cframe ~= nil then
+					local orig = (typeof(b.RayObject) == "Ray" and b.RayObject.Origin) or fallbackOrig
+					local dir = targetPos - orig
+					out[k] = { RayObject = Ray.new(orig, dir), Distance = dir.Magnitude, Cframe = CFrame.new(orig, targetPos), Hit = targetPart }
+				elseif b[1] ~= nil then
+					local orig = typeof(b[1]) == "Vector3" and b[1] or fallbackOrig
+					out[k] = { orig, targetPos, targetPart }
+				else
+					out[k] = b
+				end
+			else
+				out[k] = b
+			end
+		end
+		return out
+	end
+
 	local env = (typeof(getgenv) == "function" and getgenv()) or _G
-	if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" and not env._Crimson_SilentHooked then
+	env._Crimson_SilentShoot = function(bullets)
+		if not Settings.SilentAim or type(bullets) ~= "table" then return nil end
+		local _, part = getShotTarget()
+		if not part then return nil end
+		local char = LocalPlayer.Character
+		local tool = char and char:FindFirstChildOfClass("Tool")
+		local muzzle = tool and tool:FindFirstChild("Muzzle")
+		local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
+		local orig = (muzzle and muzzle:IsA("BasePart") and muzzle.Position) or (head and head.Position) or Workspace.CurrentCamera.CFrame.Position
+		return rewriteBullets(bullets, orig, part)
+	end
+
+	env._Crimson_SilentRay = function(orig, dir)
+		if not Settings.SilentAim or typeof(orig) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 25 then return nil end
+		local char, _, root = getCharacter()
+		local tool = char and char:FindFirstChildOfClass("Tool")
+		local cam = Workspace.CurrentCamera
+		if not tool or not isGun(tool) or not cam then return nil end
+		local head = char:FindFirstChild("Head")
+		local near = (head and (orig - head.Position).Magnitude < 25) or (root and (orig - root.Position).Magnitude < 25) or ((orig - cam.CFrame.Position).Magnitude < 25)
+		if not near then return nil end
+		local _, part = getShotTarget()
+		if not part then return nil end
+		local aimPos = predictAimPosition(part) or part.Position
+		local toTarget = aimPos - orig
+		if toTarget.Magnitude < 0.01 then return nil end
+		return toTarget.Unit * math.max(dir.Magnitude, toTarget.Magnitude + 5)
+	end
+
+	if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" and not env._Crimson_SilentHookedV2 then
 		local wrapC = (typeof(newcclosure) == "function" and newcclosure) or function(fn) return fn end
 		local inHook = false
 		pcall(function()
@@ -1556,29 +1611,27 @@ local SilentAim = (function()
 					local method = getnamecallmethod()
 					if method == "FireServer" and self.ClassName == "RemoteEvent" and self.Name == "ShootEvent" then
 						if env._NF_MarkLocalShot then env._NF_MarkLocalShot() end
-						if Settings.SilentAim then
-							inHook = true
-							local _, part = getShotTarget()
-							inHook = false
-							if part then
-								local bullets = ...
-								local targetPos = predictAimPosition(part) or part.Position
-								if type(bullets) == "table" then
-									for k, b in pairs(bullets) do
-										if type(b) == "table" and b[1] ~= nil then
-											b[2] = targetPos
-											b[3] = part
-										end
-									end
-									return oldNamecall(self, bullets, select(2, ...))
-								end
-							end
-						end
+						inHook = true
+						local ok, rw = pcall(env._Crimson_SilentShoot, ...)
+						inHook = false
+						if ok and rw then return oldNamecall(self, rw, select(2, ...)) end
+					elseif method == "Raycast" and self.ClassName == "Workspace" then
+						local orig, dir = ...
+						inHook = true
+						local ok, nd = pcall(env._Crimson_SilentRay, orig, dir)
+						inHook = false
+						if ok and nd then return oldNamecall(self, orig, nd, select(3, ...)) end
+					elseif (method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" or method == "FindPartOnRay") and self.ClassName == "Workspace" then
+						local ray = ...
+						inHook = true
+						local ok, nd = pcall(function() return typeof(ray) == "Ray" and env._Crimson_SilentRay(ray.Origin, ray.Direction) end)
+						inHook = false
+						if ok and nd then return oldNamecall(self, Ray.new(ray.Origin, nd), select(2, ...)) end
 					end
 				end
 				return oldNamecall(self, ...)
 			end))
-			env._Crimson_SilentHooked = true
+			env._Crimson_SilentHookedV2 = true
 		end)
 	end
 
@@ -2789,32 +2842,53 @@ local function listConfigNames()
 	return names
 end
 
-local function applySettingsTable(tbl)
-	if type(tbl) ~= "table" then return end
-	for k, v in pairs(tbl) do
-		if DefaultSettings[k] ~= nil then
-			Settings[k] = v
-			local ctrl = Controls[k]
-			if ctrl then
-				if type(ctrl) == "table" and ctrl.Set then
-					pcall(ctrl.Set, v)
-				elseif type(ctrl) == "function" then
-					pcall(ctrl, v)
-				end
+local function setControlValue(ctrl, val)
+	if not ctrl then return end
+	if type(ctrl) == "function" then
+		pcall(ctrl, val)
+		return
+	end
+	if type(ctrl) == "table" then
+		for _, method in ipairs({ "Set", "set", "SetValue", "setvalue", "SetState", "setstate", "Update", "update" }) do
+			if type(ctrl[method]) == "function" then
+				local ok = pcall(ctrl[method], val)
+				if not ok then pcall(ctrl[method], ctrl, val) end
+				return
 			end
 		end
+		if ctrl.Value ~= nil then
+			pcall(function() ctrl.Value = val end)
+		end
+	end
+end
+
+local function applySettingsTable(tbl)
+	if type(tbl) ~= "table" then return end
+	for k, v in pairs(DefaultSettings) do
+		local newVal = tbl[k]
+		if newVal == nil then newVal = v end
+		Settings[k] = newVal
+		setControlValue(Controls[k], newVal)
+	end
+	if tbl.AutoKillTarget == nil then
+		setControlValue(Controls.AutoKillTarget, false)
+	end
+	if not Settings.AutoRun then
+		local _, hum = getCharacter()
+		if hum and hum.WalkSpeed == 24 then hum.WalkSpeed = 16 end
 	end
 	updateESP()
 	updateSilentAimFOV()
 	updateRapidFire()
 	updateAntiKillTarget()
+	updateAntiKillFreecam()
 	TaseBypass.Set(Settings.TaseBypass)
 	Noclip.Set(Settings.Noclip)
 	FEInvisible.Set(Settings.Invisible)
 	AntiInvis.Set(Settings.AntiInvis)
 	AutoCriminal.Set(Settings.AutoCriminal)
 	DamageNumbers.Set(Settings.DamageNumbers)
-    setcrosshairmouse(Settings.CustomCrosshair == true)
+	setcrosshairmouse(Settings.CustomCrosshair == true)
 	WeaponHUD.Update()
 end
 
@@ -2883,6 +2957,8 @@ end)
 
 api.button("reset all settings", nextord(), function()
 	TargetKiller.Set(false)
-    setcrosshairmouse(Settings.CustomCrosshair == true)
+	TargetKiller.SetTarget(nil)
+	tkStatus.Text = "target: none"
+	tkContainer.select("none")
 	applySettingsTable(DefaultSettings)
 end)
