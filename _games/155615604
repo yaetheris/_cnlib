@@ -1553,319 +1553,648 @@ local function spwnwhitebullet(orig, endpos)
 	end)
 end
 
-local SilentAim = (function()
-	local bgroups = {
-		Arms = { "Right Arm", "Left Arm", "RightUpperArm", "LeftUpperArm", "RightLowerArm", "LeftLowerArm", "RightHand", "LeftHand" },
-		Legs = { "Right Leg", "Left Leg", "RightUpperLeg", "LeftUpperLeg", "RightLowerLeg", "LeftLowerLeg", "RightFoot", "LeftFoot" },
-		Random = { "Head", "Torso", "UpperTorso", "Right Arm", "Left Arm", "Right Leg", "Left Leg" },
-	}
-	local function gtpart(char)
-		if not char then return nil end
-		local mode = Settings.SilentAimHitPart or "Head"
-		if mode == "Torso" then
-			return char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("HumanoidRootPart")
-		elseif bgroups[mode] then
-			local f = {}
-			for _, nm in ipairs(bgroups[mode]) do
-				local p = char:FindFirstChild(nm)
-				if p then table.insert(f, p) end
-			end
-			if #f > 0 then return f[math.random(1, #f)] end
-			return char:FindFirstChild("HumanoidRootPart")
-		end
-		return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+local function getSilentTargetPart(char)
+	if not char then
+		return nil
 	end
-	local function vischeck(frompos, targetpart, targetchar)
-	if not Settings.WallCheck then
+	local mode = Settings.SilentAimHitPart or "Head"
+	if mode == "Torso" then
+		return char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("HumanoidRootPart")
+	elseif mode == "Arms" then
+		local list = { "Right Arm", "Left Arm", "RightUpperArm", "LeftUpperArm", "RightLowerArm", "LeftLowerArm", "RightHand", "LeftHand" }
+		local found = {}
+		for _, n in ipairs(list) do
+			local p = char:FindFirstChild(n)
+			if p then
+				table.insert(found, p)
+			end
+		end
+		return #found > 0 and found[math.random(1, #found)] or char:FindFirstChild("HumanoidRootPart")
+	elseif mode == "Legs" then
+		local list = { "Right Leg", "Left Leg", "RightUpperLeg", "LeftUpperLeg", "RightLowerLeg", "LeftLowerLeg", "RightFoot", "LeftFoot" }
+		local found = {}
+		for _, n in ipairs(list) do
+			local p = char:FindFirstChild(n)
+			if p then
+				table.insert(found, p)
+			end
+		end
+		return #found > 0 and found[math.random(1, #found)] or char:FindFirstChild("HumanoidRootPart")
+	elseif mode == "Random" then
+		local list = { "Head", "Torso", "UpperTorso", "Right Arm", "Left Arm", "Right Leg", "Left Leg" }
+		local found = {}
+		for _, n in ipairs(list) do
+			local p = char:FindFirstChild(n)
+			if p then
+				table.insert(found, p)
+			end
+		end
+		return #found > 0 and found[math.random(1, #found)] or char:FindFirstChild("HumanoidRootPart")
+	end
+	return char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+end
+
+local function isSilentVisible(origin, targetPart, targetChar)
+	if not Settings.SilentAimWallCheck then
 		return true
 	end
-	if typeof(frompos) ~= "Vector3" or not targetpart or not targetpart:IsA("BasePart") then
-		huberr("vischeck invalid args")
+	local myChar = LocalPlayer.Character
+	if not myChar or not targetPart or not targetChar then
 		return false
+	end
+	local targetPos = targetPart.Position
+	if (targetPos - origin).Magnitude <= 2 then
+		return true
 	end
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
-	rp.IgnoreWater = true
 	rp.RespectCanCollide = false
-	local ign = {}
-	if lp.Character then
-		table.insert(ign, lp.Character)
+	rp.IgnoreWater = true
+	local ignore = { myChar, Workspace.CurrentCamera }
+	local rayIgnore = Workspace:FindFirstChild("RayIgnore")
+	if rayIgnore then
+		table.insert(ignore, rayIgnore)
 	end
-	if targetchar then
-		table.insert(ign, targetchar)
+	rp.FilterDescendantsInstances = ignore
+	local cur = origin
+	for _ = 1, 10 do
+		local dir = targetPos - cur
+		if dir.Magnitude < 0.8 then
+			return true
+		end
+		local hit = Workspace:Raycast(cur, dir, rp)
+		local inst = hit and hit.Instance
+		if not inst or inst:IsDescendantOf(targetChar) then
+			return true
+		end
+		local acc = inst:FindFirstAncestorOfClass("Accessory")
+		local mdl = inst:FindFirstAncestorOfClass("Model")
+		local otherHum = mdl and mdl ~= targetChar and mdl:FindFirstChildOfClass("Humanoid")
+		local n = inst.Name:lower()
+		local passable = (inst.Transparency >= 0.9)
+			or n:find("nf_") or n:find("trigger") or n:find("zone") or n:find("spawn")
+			or acc ~= nil or otherHum ~= nil
+		if not passable then
+			hubwarn("isSilentVisible blocked by " .. inst:GetFullName())
+			return false
+		end
+		table.insert(ignore, acc or mdl or inst)
+		rp.FilterDescendantsInstances = ignore
+		cur = hit.Position + dir.Unit * 0.05
 	end
-	rp.FilterDescendantsInstances = ign
-	local dir = targetpart.Position - frompos
-	local res = workspace:Raycast(frompos, dir, rp)
-	if not res then
-		return true
-	end
-	local hit = res.Instance
-	if hit and hit:IsDescendantOf(targetchar) then
-		return true
-	end
-	if hit and (hit.Transparency >= 0.9 or hit:FindFirstAncestorOfClass("Accessory") or hit:FindFirstAncestorOfClass("Model") and hit:FindFirstAncestorOfClass("Model"):FindFirstChildOfClass("Humanoid")) then
-		return true
-	end
-	hubwarn("vischeck blocked by: " .. (hit and hit:GetFullName() or "unknown"))
 	return false
 end
 
-local function gt()
-	local cam = workspace.CurrentCamera
-	if not cam then
-		huberr("gt missing CurrentCamera")
-		return nil
+local SilentAim = (function()
+	local lastRollTime, lastRollOk, lastRollPlayer, lastRollPart = 0, false, nil, nil
+	local hooksInstalled, tracersHooked, lastShotInput, lastFire, shooting = false, false, 0, 0, false
+	local lastWhiteAt = 0
+
+	local function drawWhiteBulletOnce(orig, aimPos)
+		local now = os.clock()
+		if (now - lastWhiteAt) < 0.03 then
+			return
+		end
+		lastWhiteAt = now
+		spwnwhitebullet(orig, aimPos)
 	end
-	local cpos = getCrosshairPos and getCrosshairPos() or Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
-	local fov = Settings.SilentAimFOV or 180
-	local bestpart = nil
-	local bestdist = fov
-	for _, plr in ipairs(Players:GetPlayers()) do
-		if plr ~= lp and plr.Character then
-			local hum = plr.Character:FindFirstChildOfClass("Humanoid")
-			local part = plr.Character:FindFirstChild("Head") or plr.Character:FindFirstChild("HumanoidRootPart")
-			if hum and hum.Health > 0 and part then
-				local sp, onscr = cam:WorldToViewportPoint(part.Position)
-				if onscr and sp.Z > 0 then
-					local d = (Vector2.new(sp.X, sp.Y) - cpos).Magnitude
-					if d <= bestdist then
-						if vischeck(cam.CFrame.Position, part, plr.Character) then
-							bestdist = d
-							bestpart = part
+
+	local function getTarget()
+		if not Settings.SilentAim then
+			return nil, nil
+		end
+		local char, hum = getCharacter()
+		local cam = Workspace.CurrentCamera
+		if not char or not hum or hum.Health <= 0 or not cam then
+			return nil, nil
+		end
+		local mousePos = getCrosshairPos()
+		local bestDist = tonumber(Settings.SilentAimFOV) or 180
+		local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+		local origin = head and head.Position or cam.CFrame.Position
+		local bestPlayer, bestPart = nil, nil
+		for _, p in ipairs(Players:GetPlayers()) do
+			if p ~= LocalPlayer and p.Parent then
+				local tChar = p.Character
+				local tHum = tChar and tChar:FindFirstChildOfClass("Humanoid")
+				if tChar and tHum and tHum.Health > 0 and not (Settings.SilentAimTeamCheck and isUnkillableTarget(p)) and not hasShield(tChar, false) then
+					local part = getSilentTargetPart(tChar)
+					if part then
+						local sp = cam:WorldToViewportPoint(part.Position)
+						local dist = sp.Z > 0 and (Vector2.new(sp.X, sp.Y) - mousePos).Magnitude or math.huge
+						if dist <= bestDist and isSilentVisible(origin, part, tChar) then
+							bestDist, bestPlayer, bestPart = dist, p, part
 						end
 					end
 				end
 			end
 		end
+		return bestPlayer, bestPart
 	end
-	if not bestpart then
-		hubwarn("gt found no valid target in fov=" .. tostring(fov))
-	else
-		hubwarn("gt locked part=" .. bestpart:GetFullName())
-	end
-	return bestpart
-end
-	local function gshot()
-		if not Settings.SilentAim then return nil, nil end
-		local now = os.clock()
-		if (now - rtime) < 0.025 then
-			if not rok then return nil, nil end
-			local ch = rplr and rplr.Character
-			local hm = ch and ch:FindFirstChildOfClass("Humanoid")
-			if ch and hm and hm.Health > 0 and rpart and rpart.Parent == ch and not (Settings.SilentAimTeamCheck and isUnkillableTarget(rplr)) and not hasShield(ch, false) then
-				return rplr, rpart
-			end
-		end
-		rtime = now
-		local chn = tonumber(Settings.SilentAimHitChance) or 100
-		if chn < 100 and math.random(1, 100) > chn then
-			rok, rplr, rpart = false, nil, nil
+
+	local function getShotTarget()
+		if not Settings.SilentAim then
 			return nil, nil
 		end
-		local p, part = gt()
-		rok = (p ~= nil and part ~= nil)
-		rplr, rpart = p, part
+		local now = os.clock()
+		if (now - lastRollTime) < 0.025 then
+			if not lastRollOk then
+				return nil, nil
+			end
+			local ch = lastRollPlayer and lastRollPlayer.Character
+			local hm = ch and ch:FindFirstChildOfClass("Humanoid")
+			if ch and hm and hm.Health > 0 and lastRollPart and lastRollPart.Parent == ch
+				and not (Settings.SilentAimTeamCheck and isUnkillableTarget(lastRollPlayer))
+				and not hasShield(ch, false) then
+				return lastRollPlayer, lastRollPart
+			end
+		end
+		lastRollTime = now
+		local chance = tonumber(Settings.SilentAimHitChance) or 100
+		if chance < 100 and math.random(1, 100) > chance then
+			lastRollOk, lastRollPlayer, lastRollPart = false, nil, nil
+			return nil, nil
+		end
+		local p, part = getTarget()
+		lastRollOk = (p ~= nil and part ~= nil)
+		lastRollPlayer, lastRollPart = p, part
+		if part then
+			hubwarn("getShotTarget locked " .. p.Name .. "." .. part.Name)
+		end
 		return p, part
 	end
-	local function mkleg(b, forig, tpos, tpart)
-		local robj = (typeof(b.RayObject) == "Ray" and b.RayObject) or (typeof(b.rayobject) == "Ray" and b.rayobject)
-		local orig = robj and robj.Origin or forig
-		local dir = tpos - orig
-		spwnwhitebullet(orig, tpos)
-		return { RayObject = Ray.new(orig, dir), Distance = dir.Magnitude, Cframe = CFrame.new(orig, tpos), Hit = tpart }
+
+	local function makeLegacyBullet(b, fallbackOrig, targetPos, targetPart)
+		local rObj = (typeof(b.RayObject) == "Ray" and b.RayObject) or (typeof(b.rayobject) == "Ray" and b.rayobject)
+		local orig = rObj and rObj.Origin or fallbackOrig
+		local dir = targetPos - orig
+		drawWhiteBulletOnce(orig, targetPos)
+		return { RayObject = Ray.new(orig, dir), Distance = dir.Magnitude, Cframe = CFrame.new(orig, targetPos), Hit = targetPart }
 	end
-	local function isleg(b)
+
+	local function isLegacyBullet(b)
 		return b.Hit ~= nil or b.hit ~= nil or b.RayObject ~= nil or b.rayobject ~= nil or b.Cframe ~= nil or b.cframe ~= nil
 	end
-	local function rwbuls(buls, forig, tpart)
-		if type(buls) ~= "table" then return nil end
-		local tpos = predictAimPosition(tpart) or tpart.Position
-		if typeof(buls[1]) == "Vector3" then
-			spwnwhitebullet(buls[1], tpos)
-			return { buls[1], tpos, tpart }
+
+	local function rewriteBulletsTable(bullets, fallbackOrig, targetPart)
+		if type(bullets) ~= "table" then
+			return nil
+		end
+		local targetPos = predictAimPosition(targetPart) or targetPart.Position
+		if typeof(bullets[1]) == "Vector3" then
+			drawWhiteBulletOnce(bullets[1], targetPos)
+			return { bullets[1], targetPos, targetPart }
 		end
 		local keys = {}
-		for k in pairs(buls) do
-			if type(k) == "number" and k >= 1 and k == math.floor(k) then table.insert(keys, k) end
+		for k in pairs(bullets) do
+			if type(k) == "number" and k >= 1 and k == math.floor(k) then
+				table.insert(keys, k)
+			end
 		end
 		if #keys == 0 then
-			if isleg(buls) then return mkleg(buls, forig, tpos, tpart) end
-			spwnwhitebullet(forig, tpos)
-			return { { forig, tpos, tpart } }
+			if isLegacyBullet(bullets) then
+				return makeLegacyBullet(bullets, fallbackOrig, targetPos, targetPart)
+			end
+			drawWhiteBulletOnce(fallbackOrig, targetPos)
+			return { { fallbackOrig, targetPos, targetPart } }
 		end
 		table.sort(keys)
 		local out = {}
 		for _, k in ipairs(keys) do
-			local b = buls[k]
+			local b = bullets[k]
 			if type(b) == "table" and b[1] ~= nil then
-				local orig = (typeof(b[1]) == "Vector3" and b[1]) or forig
-				spwnwhitebullet(orig, tpos)
-				table.insert(out, { orig, tpos, tpart })
-			elseif type(b) == "table" and isleg(b) then
-				table.insert(out, mkleg(b, forig, tpos, tpart))
+				local orig = (typeof(b[1]) == "Vector3" and b[1]) or fallbackOrig
+				drawWhiteBulletOnce(orig, targetPos)
+				table.insert(out, { orig, targetPos, targetPart })
+			elseif type(b) == "table" and isLegacyBullet(b) then
+				table.insert(out, makeLegacyBullet(b, fallbackOrig, targetPos, targetPart))
 			else
 				table.insert(out, b)
 			end
 		end
-		return #out > 0 and out or { { forig, tpos, tpart } }
-	end
-	local env = (typeof(getgenv) == "function" and getgenv()) or _G
-	local function isself()
-	if env._NF_InternalFire == true then
-		hubwarn("isself true via _NF_InternalFire")
-		return true
-	end
-	if typeof(checkcaller) == "function" then
-		local ok, res = pcall(checkcaller)
-		if not ok then
-			huberr("checkcaller threw error: " .. tostring(res))
-			return false
+		if #out > 0 then
+			return out
 		end
-		if res then
-			hubwarn("isself true via checkcaller")
-			return true
+		drawWhiteBulletOnce(fallbackOrig, targetPos)
+		return { { fallbackOrig, targetPos, targetPart } }
+	end
+
+	local function hookTracers()
+		if tracersHooked then
+			return
 		end
-	end
-	    return false
-    end
-	local function wrapfn(fn)
-		return (typeof(newcclosure) == "function" and newcclosure(fn)) or fn
-	end
-	env._Crimson_SilentShoot = function(buls)
-		if not Settings.SilentAim or type(buls) ~= "table" then return nil end
-		local _, part = gshot()
-		if not part then return nil end
-		local char = LocalPlayer.Character
-		local tool = char and char:FindFirstChildOfClass("Tool")
-		local muz = tool and tool:FindFirstChild("Muzzle")
-		local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
-		local orig = (muz and muz:IsA("BasePart") and muz.Position) or (head and head.Position) or Workspace.CurrentCamera.CFrame.Position
-		return orig and rwbuls(buls, orig, part) or nil
-	end
-	env._Crimson_SilentRay = function(orig, dir)
-		if not Settings.SilentAim or typeof(orig) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 5 then return nil end
-		local char = LocalPlayer.Character
-		local tool = char and char:FindFirstChildOfClass("Tool")
-		local cam = Workspace.CurrentCamera
-		if not tool or not isGun(tool) or not cam then return nil end
-		local _, part = gshot()
-		if not part then return nil end
-		local aimpos = predictAimPosition(part) or part.Position
-		local tot = aimpos - orig
-		if tot.Magnitude < 0.01 then return nil end
-		spwnwhitebullet(orig, aimpos)
-		return tot.Unit * math.max(dir.Magnitude, tot.Magnitude + 10)
-	end
-	local thooked = false
-	local function htracers()
-		if thooked then return end
-		pcall(function()
-			local gtmod = getGunTracers()
-			if not gtmod then return end
-			local fnk = (type(gtmod.createBullet) == "function" and "createBullet") or (type(gtmod.CreateBullet) == "function" and "CreateBullet")
-			if not fnk or env._Crimson_TracerHooked then thooked = true; return end
-			local origfn = gtmod[fnk]
-			local hooked = wrapfn(function(...)
-				local args, argc = { ... }, select("#", ...)
-				if not isself() and Settings.SilentAim then
-					local sidx, eidx = nil, nil
-					if typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then sidx, eidx = 1, 2
-					elseif typeof(args[2]) == "Vector3" and typeof(args[3]) == "Vector3" then sidx, eidx = 2, 3 end
-					if sidx and eidx then
-						local char, _, root = getCharacter()
-						local head = char and char:FindFirstChild("Head")
-						local ref = (head and head.Position) or (root and root.Position)
-						local cam = Workspace.CurrentCamera
-						local sp = args[sidx]
-						local near = (ref and (sp - ref).Magnitude < 16) or (cam and (sp - cam.CFrame.Position).Magnitude < 16)
-						if near then
-							local _, part = gshot()
-							if part then
-								local aimpos = predictAimPosition(part) or part.Position
-								args[eidx] = aimpos
-								spwnwhitebullet(sp, aimpos)
-							end
+		local ok, err = pcall(function()
+			local gt = getGunTracers()
+			if not gt then
+				hubwarn("hookTracers: GunTracers not found")
+				return
+			end
+			local fnKey = (type(gt.createBullet) == "function" and "createBullet") or (type(gt.CreateBullet) == "function" and "CreateBullet")
+			if not fnKey then
+				hubwarn("hookTracers: createBullet function not found")
+				return
+			end
+			local env = (typeof(getgenv) == "function" and getgenv()) or _G
+			env._NF_SilentTracerHandler = function(startPos, endPos)
+				if Settings.SilentAim and typeof(startPos) == "Vector3" then
+					local char, _, root = getCharacter()
+					local head = char and char:FindFirstChild("Head")
+					local ref = (head and head.Position) or (root and root.Position)
+					local cam = Workspace.CurrentCamera
+					local nearShooter = (ref and (startPos - ref).Magnitude < 16)
+						or (cam and (startPos - cam.CFrame.Position).Magnitude < 16)
+					if nearShooter then
+						local _, part = getShotTarget()
+						if part then
+							local tool = char and char:FindFirstChildOfClass("Tool")
+							local muzzle = tool and tool:FindFirstChild("Muzzle")
+							local newStart = (muzzle and muzzle:IsA("BasePart") and ref and (muzzle.Position - ref).Magnitude < 12)
+								and muzzle.Position or startPos
+							local aimPos = predictAimPosition(part) or part.Position
+							drawWhiteBulletOnce(newStart, aimPos)
+							hubwarn("tracer redirected to " .. part:GetFullName())
+							return aimPos, newStart
 						end
 					end
 				end
-				return origfn(table.unpack(args, 1, argc))
-			end)
-			if typeof(hookfunction) == "function" then hookfunction(origfn, hooked) else gtmod[fnk] = hooked end
-			env._Crimson_TracerHooked = true
-			thooked = true
+				return endPos, startPos
+			end
+			if not env._NF_GunTracersHookedV2 then
+				local orig = gt[fnKey]
+				local wrapC = (typeof(newcclosure) == "function" and newcclosure) or function(fn)
+					return fn
+				end
+				local hooked = wrapC(function(...)
+					local args, argc = { ... }, select("#", ...)
+					if not (typeof(checkcaller) == "function" and checkcaller()) and env._NF_SilentTracerHandler then
+						if typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
+							local newEnd, newStart = env._NF_SilentTracerHandler(args[1], args[2])
+							args[1], args[2] = newStart, newEnd
+						elseif typeof(args[2]) == "Vector3" and typeof(args[3]) == "Vector3" then
+							local newEnd, newStart = env._NF_SilentTracerHandler(args[2], args[3])
+							args[2], args[3] = newStart, newEnd
+						end
+					end
+					return orig(table.unpack(args, 1, argc))
+				end)
+				if typeof(hookfunction) == "function" then
+					local hok, herr = pcall(function()
+						orig = hookfunction(orig, hooked)
+					end)
+					if not hok then
+						huberr("hookfunction on GunTracers failed: " .. tostring(herr))
+						gt[fnKey] = hooked
+					end
+				else
+					hubwarn("hookfunction unavailable, replacing gt[" .. fnKey .. "] directly")
+					gt[fnKey] = hooked
+				end
+				env._NF_GunTracersHookedV2 = true
+				hubwarn("hookTracers hooked " .. fnKey)
+			end
+			tracersHooked = true
 		end)
+		if not ok then
+			huberr("hookTracers error: " .. tostring(err))
+		end
 	end
-	htracers()
-	trackConn(LocalPlayer.CharacterAdded:Connect(function() task.wait(0.2); htracers() end))
+
+	do
+		local env = (typeof(getgenv) == "function" and getgenv()) or _G
+		local function isSelfCall()
+			return env._NF_InternalFire == true or (typeof(checkcaller) == "function" and checkcaller())
+		end
+		local function tryInstallWithWrap(buildFn)
+			if typeof(newcclosure) == "function" then
+				local ok, err = pcall(function()
+					buildFn(newcclosure)
+				end)
+				if ok then
+					return true
+				end
+				hubwarn("newcclosure hook attempt failed: " .. tostring(err))
+			end
+			local ok2, err2 = pcall(function()
+				buildFn(function(fn)
+					return fn
+				end)
+			end)
+			if not ok2 then
+				huberr("plain hook attempt failed: " .. tostring(err2))
+			end
+			return ok2
+		end
+
+		env._NF_SilentShootHandlerV4 = function(_, bullets)
+			env._NF_HookIntercepted = true
+			if not Settings.SilentAim or type(bullets) ~= "table" then
+				return nil
+			end
+			local _, part = getShotTarget()
+			if not part then
+				return nil
+			end
+			local char = LocalPlayer.Character
+			local tool = char and char:FindFirstChildOfClass("Tool")
+			local muzzle = tool and tool:FindFirstChild("Muzzle")
+			local head = char and (char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart"))
+			local cam = Workspace.CurrentCamera
+			local orig = (muzzle and muzzle:IsA("BasePart") and head and (muzzle.Position - head.Position).Magnitude < 10 and muzzle.Position)
+				or (head and head.Position)
+				or (cam and cam.CFrame.Position)
+			return orig and rewriteBulletsTable(bullets, orig, part) or nil
+		end
+
+		env._NF_SilentRayHandlerV4 = function(orig, dir)
+			if not Settings.SilentAim or typeof(orig) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 25 then
+				return nil
+			end
+			local isMobile = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+			if not isMobile and (os.clock() - lastShotInput) >= 0.25 and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+				return nil
+			end
+			local char, _, root = getCharacter()
+			local tool = char and char:FindFirstChildOfClass("Tool")
+			local cam = Workspace.CurrentCamera
+			if not tool or not isGun(tool) or not cam or cam.CFrame.LookVector:Dot(dir.Unit) < -0.25 then
+				return nil
+			end
+			local head = char:FindFirstChild("Head")
+			local near = (head and (orig - head.Position).Magnitude < 25) or (root and (orig - root.Position).Magnitude < 25) or ((orig - cam.CFrame.Position).Magnitude < 25)
+			if not near then
+				return nil
+			end
+			local _, part = getShotTarget()
+			local aimPos = part and (predictAimPosition(part) or part.Position)
+			local toTarget = aimPos and (aimPos - orig)
+			if not toTarget or toTarget.Magnitude < 0.01 then
+				return nil
+			end
+			drawWhiteBulletOnce(orig, aimPos)
+			return toTarget.Unit * math.max(dir.Magnitude, toTarget.Magnitude + 5)
+		end
+
 		if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" then
-		if env._Crimson_SilentHookedV3 then
-			hubwarn("__namecall hook already active (_Crimson_SilentHookedV3 = true)")
-		else
-			local inhook = false
-			local hok, herr = pcall(function()
-				local oldnc
-				oldnc = hookmetamethod(game, "__namecall", wrapfn(function(self, ...)
-					local gs = _G.Settings
-					if not inhook and not isself() and typeof(self) == "Instance" then
-						local m = getnamecallmethod()
-						if m == "FireServer" and self.ClassName == "RemoteEvent" and self.Name == "ShootEvent" then
-							hubwarn("ShootEvent intercepted | SilentAim=" .. tostring(gs and gs.SilentAim))
-							if gs and gs.SilentAim then
-								inhook = true
-								local ok, rw = pcall(env._Crimson_SilentShoot, ...)
-								inhook = false
-								if not ok then
-									huberr("_Crimson_SilentShoot error: " .. tostring(rw))
-								elseif rw then
-									hubwarn("_Crimson_SilentShoot redirected shot")
-									return oldnc(self, rw, select(2, ...))
-								else
-									hubwarn("_Crimson_SilentShoot returned nil")
+			if not env._NF_NamecallHookedV4 then
+				local inHook = false
+				local ok = tryInstallWithWrap(function(wrapC)
+					local oldNamecall
+					oldNamecall = hookmetamethod(game, "__namecall", wrapC(function(self, ...)
+						local gs = _G.Settings
+						if not inHook and not isSelfCall() and typeof(self) == "Instance" then
+							local method = getnamecallmethod()
+							if method == "FireServer" and self.ClassName == "RemoteEvent" and self.Name == "ShootEvent" then
+								env._NF_HookIntercepted = true
+								if env._NF_MarkLocalShot then
+									env._NF_MarkLocalShot()
 								end
-							end
-						elseif gs and gs.SilentAim then
-							if m == "Raycast" and self.ClassName == "Workspace" then
-								local orig, dir = ...
-								inhook = true
-								local ok, nd = pcall(env._Crimson_SilentRay, orig, dir)
-								inhook = false
-								if not ok then
-									huberr("_Crimson_SilentRay error: " .. tostring(nd))
-								elseif nd then
-									hubwarn("_Crimson_SilentRay redirected Raycast")
-									return oldnc(self, orig, nd, select(3, ...))
+								if gs and gs.SilentAim then
+									inHook = true
+									local okRw, rw = pcall(function(...)
+										return env._NF_SilentShootHandlerV4 and env._NF_SilentShootHandlerV4(self, ...)
+									end, ...)
+									inHook = false
+									if not okRw then
+										huberr("_NF_SilentShootHandlerV4 error: " .. tostring(rw))
+									elseif rw then
+										hubwarn("namecall redirected ShootEvent")
+										return oldNamecall(self, rw, select(2, ...))
+									end
 								end
-							elseif (m == "FindPartOnRayWithIgnoreList" or m == "FindPartOnRayWithWhitelist" or m == "FindPartOnRay") and self.ClassName == "Workspace" then
-								local ray = ...
-								inhook = true
-								local ok, nd = pcall(function()
-									return typeof(ray) == "Ray" and env._Crimson_SilentRay(ray.Origin, ray.Direction)
-								end)
-								inhook = false
-								if not ok then
-									huberr("_Crimson_SilentRay legacy error: " .. tostring(nd))
-								elseif nd then
-									hubwarn("_Crimson_SilentRay redirected legacy Ray")
-									return oldnc(self, Ray.new(ray.Origin, nd), select(2, ...))
+							elseif gs and gs.SilentAim then
+								if method == "Raycast" and self.ClassName == "Workspace" then
+									local orig, dir = ...
+									inHook = true
+									local okNd, nd = pcall(function()
+										return env._NF_SilentRayHandlerV4 and env._NF_SilentRayHandlerV4(orig, dir)
+									end)
+									inHook = false
+									if not okNd then
+										huberr("_NF_SilentRayHandlerV4 error: " .. tostring(nd))
+									elseif nd then
+										return oldNamecall(self, orig, nd, select(3, ...))
+									end
+								elseif (method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" or method == "FindPartOnRay") and self.ClassName == "Workspace" then
+									local ray = ...
+									inHook = true
+									local okNd, nd = pcall(function()
+										return typeof(ray) == "Ray" and env._NF_SilentRayHandlerV4 and env._NF_SilentRayHandlerV4(ray.Origin, ray.Direction)
+									end)
+									inHook = false
+									if not okNd then
+										huberr("_NF_SilentRayHandlerV4 legacy error: " .. tostring(nd))
+									elseif nd then
+										return oldNamecall(self, Ray.new(ray.Origin, nd), select(2, ...))
+									end
 								end
 							end
 						end
+						return oldNamecall(self, ...)
+					end))
+				end)
+				if ok then
+					env._NF_NamecallHookedV4 = true
+					hubwarn("hookmetamethod __namecall active")
+				else
+					huberr("hookmetamethod __namecall failed")
+				end
+			end
+			hooksInstalled = (env._NF_NamecallHookedV4 == true) or (env._NF_HookIntercepted == true)
+		else
+			hubwarn("hookmetamethod/getnamecallmethod missing, using fallback")
+		end
+
+		if not hooksInstalled and typeof(hookfunction) == "function" then
+			if not env._NF_FireServerHooked then
+				local ok = tryInstallWithWrap(function(wrapC)
+					local targetRe = getShootEvent() or Instance.new("RemoteEvent")
+					local createdProbe = (targetRe.Parent == nil)
+					local origFS
+					origFS = hookfunction(targetRe.FireServer, wrapC(function(self, ...)
+						local gs = _G.Settings
+						if not isSelfCall() and typeof(self) == "Instance" and self.ClassName == "RemoteEvent" and self.Name == "ShootEvent" then
+							env._NF_HookIntercepted = true
+							hooksInstalled = true
+							if env._NF_MarkLocalShot then
+								env._NF_MarkLocalShot()
+							end
+							if gs and gs.SilentAim then
+								local okRw, rw = pcall(function(...)
+									return env._NF_SilentShootHandlerV4 and env._NF_SilentShootHandlerV4(self, ...)
+								end, ...)
+								if not okRw then
+									huberr("FireServer hook handler error: " .. tostring(rw))
+								elseif rw then
+									hubwarn("FireServer hook redirected shot")
+									return origFS(self, rw, select(2, ...))
+								end
+							end
+						end
+						return origFS(self, ...)
+					end))
+					if createdProbe then
+						targetRe:Destroy()
 					end
-					return oldnc(self, ...)
-				end))
-				env._Crimson_SilentHookedV3 = true
-			end)
-			if not hok then
-				huberr("hookmetamethod __namecall failed: " .. tostring(herr))
-			else
-				hubwarn("hookmetamethod __namecall hooked successfully")
+				end)
+				if ok then
+					env._NF_FireServerHooked = true
+					hubwarn("FireServer hook installed")
+				else
+					huberr("FireServer hook failed")
+				end
 			end
 		end
-	else
-		huberr("hookmetamethod or getnamecallmethod unavailable on executor")
+
+		hookTracers()
 	end
-	return { GetTarget = gt }
+
+	local function getRate(tool)
+		if not tool then
+			return 0.2
+		end
+		local attr = tonumber(tool:GetAttribute("FireRate"))
+		if attr then
+			return math.max(0.05, attr)
+		end
+		local gs = tool:FindFirstChild("GunStates")
+		if gs then
+			local ok, st = pcall(require, gs)
+			if ok and type(st) == "table" and tonumber(st.FireRate) then
+				return math.max(0.05, tonumber(st.FireRate))
+			end
+		end
+		return select(1, getGunDefaults(tool.Name))
+	end
+
+	local function tryShoot()
+		local env = (typeof(getgenv) == "function" and getgenv()) or _G
+		if hooksInstalled or env._NF_NamecallHookedV4 or env._NF_HookIntercepted or not Settings.SilentAim then
+			return
+		end
+		local char = LocalPlayer.Character
+		local tool = char and char:FindFirstChildOfClass("Tool")
+		if not tool or not isGun(tool) or tool:GetAttribute("Reloading") == true or tool:GetAttribute("IsReloading") == true then
+			return
+		end
+		local now = os.clock()
+		if (now - lastFire) < math.max(0.08, getRate(tool)) then
+			return
+		end
+		local _, part = getShotTarget()
+		local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
+		local shootEv = getShootEvent()
+		if not part or not head or not shootEv then
+			if not shootEv then
+				hubwarn("tryShoot: ShootEvent not found")
+			end
+			return
+		end
+		local aimPos = predictAimPosition(part) or part.Position
+		fireCleanShootEvent(shootEv, tool, head.Position, aimPos, part, getGunPelletCount(tool))
+		drawWhiteBulletOnce(head.Position, aimPos)
+		hubwarn("tryShoot fired clean ShootEvent at " .. part.Name)
+		lastFire = now
+	end
+
+	local function triggerFallbackCheck()
+		local char = LocalPlayer.Character
+		local tool = char and char:FindFirstChildOfClass("Tool")
+		if not tool or not isGun(tool) then
+			return
+		end
+		local env = (typeof(getgenv) == "function" and getgenv()) or _G
+		if not hooksInstalled and not env._NF_NamecallHookedV4 and not env._NF_HookIntercepted then
+			tryShoot()
+		end
+	end
+
+	trackConn(UserInputService.InputBegan:Connect(function(input, gpe)
+		local ut = input.UserInputType
+		if ut == Enum.UserInputType.MouseButton1 then
+			if not gpe then
+				lastShotInput, shooting = os.clock(), true
+				triggerFallbackCheck()
+			end
+		elseif ut == Enum.UserInputType.Touch then
+			lastShotInput = os.clock()
+			if not gpe then
+				shooting = true
+				triggerFallbackCheck()
+			end
+		end
+	end))
+
+	trackConn(UserInputService.InputEnded:Connect(function(input)
+		local ut = input.UserInputType
+		if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
+			shooting = false
+		end
+	end))
+
+	trackConn(RunService.Heartbeat:Connect(function()
+		if shooting and Settings.SilentAim and not hooksInstalled then
+			local isMobile = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
+			if isMobile or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+				tryShoot()
+			else
+				shooting = false
+			end
+		end
+	end))
+
+	local actConn, deactConn = nil, nil
+	local function bindTool(tool)
+		if actConn then
+			actConn:Disconnect()
+			actConn = nil
+		end
+		if deactConn then
+			deactConn:Disconnect()
+			deactConn = nil
+		end
+		if tool and tool:IsA("Tool") and isGun(tool) then
+			hookTracers()
+			actConn = trackConn(tool.Activated:Connect(function()
+				lastShotInput, shooting = os.clock(), true
+				triggerFallbackCheck()
+			end))
+			deactConn = trackConn(tool.Deactivated:Connect(function()
+				shooting = false
+			end))
+		end
+	end
+
+	local function watchChar(char)
+		if not char then
+			return
+		end
+		local cur = char:FindFirstChildOfClass("Tool")
+		if cur then
+			bindTool(cur)
+		end
+		trackConn(char.ChildAdded:Connect(function(c)
+			if c:IsA("Tool") then
+				bindTool(c)
+			end
+		end))
+		trackConn(char.ChildRemoved:Connect(function(c)
+			if c:IsA("Tool") then
+				shooting = false
+				if actConn then
+					actConn:Disconnect()
+					actConn = nil
+				end
+				if deactConn then
+					deactConn:Disconnect()
+					deactConn = nil
+				end
+			end
+		end))
+	end
+
+	watchChar(LocalPlayer.Character)
+	trackConn(LocalPlayer.CharacterAdded:Connect(watchChar))
+	return { GetTarget = getTarget }
 end)()
 
 local WeaponHUD = (function()
