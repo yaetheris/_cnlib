@@ -209,6 +209,18 @@ end
 primary = hsl(settings.hue, settings.saturation, settings.light)
 secondary = hsl(settings.hue2, settings.saturation2, settings.light2)
 
+local function makefmt(fmt)
+	if type(fmt) == "function" then
+		return fmt
+	end
+	if type(fmt) == "string" then
+		return function(v)
+			return string.format(fmt, v)
+		end
+	end
+	return tostring
+end
+
 local function create(class, properties, parent)
 	local object = Instance.new(class)
 	for name, value in pairs(properties) do
@@ -732,7 +744,7 @@ local function makeheader(parent, text, order)
 end
 
 local function makeslider(parent, name, order, minimum, maximum, start, rounding, formatter, onchange)
-	formatter = formatter or tostring
+	local fmtfn = makefmt(formatter)
 
 	local row = create("Frame", {Name = name, Size = UDim2.new(1, 0, 0, 50), BackgroundTransparency = 1, LayoutOrder = order}, parent)
 
@@ -792,7 +804,7 @@ local function makeslider(parent, name, order, minimum, maximum, start, rounding
 	local function show(value)
 		value = math.clamp(value, minimum, maximum)
 		knob.Position = UDim2.new((value - minimum) / (maximum - minimum), 0, 0.5, 0)
-		valuelabel.Text = formatter(value)
+		valuelabel.Text = fmtfn(value)
 	end
 
 	local function update(x)
