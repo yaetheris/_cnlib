@@ -1,9 +1,7 @@
 local g = getgenv and getgenv() or _G
-local is_reboot = false
-local ver = "4.6"
+local ver = "4.7"
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
-	is_reboot = true
 	pcall(function()
 		g.cl_sys.exit()
 	end)
@@ -12,13 +10,20 @@ end
 local cfgfile = "crimson_lib_cfg.json"
 local srcfile = "crimson_lib_src.lua"
 local http = game:GetService("HttpService")
+local unsaved = {walkspeed = true, jumppower = true, hipheight = true, noclip = true, infjump = true}
 
 local function savecfg(tbl)
 	if not writefile or not tbl then
 		return
 	end
+	local data = {}
+	for key, value in pairs(tbl) do
+		if not unsaved[key] then
+			data[key] = value
+		end
+	end
 	pcall(function()
-		writefile(cfgfile, http:JSONEncode(tbl))
+		writefile(cfgfile, http:JSONEncode(data))
 	end)
 end
 
@@ -32,7 +37,7 @@ local function loadcfg(base)
 			local decoded = http:JSONDecode(raw)
 			if type(decoded) == "table" then
 				for k, v in pairs(decoded) do
-					if base[k] ~= nil and type(v) == type(base[k]) then
+					if not unsaved[k] and base[k] ~= nil and type(v) == type(base[k]) then
 						base[k] = v
 					end
 				end
@@ -99,7 +104,7 @@ local roundables = {}
 local accents = {}
 local cells = {}
 local pages = {}
-local categoryy = {}
+local categoryoffsets = {}
 local orbit = {}
 local orbitangles = {}
 
@@ -151,6 +156,7 @@ local settings = {
 	mainscale = 1,
 	buttonscale = 1,
 	theme = "perlin",
+	modern = false,
 	fps = 30,
 	imageid = "18559538994",
 	imageopacity = 0.6,
@@ -163,8 +169,6 @@ local settings = {
 	vizsmooth = 0.6,
 	togglekey = "F5",
 }
-
-loadcfg(settings)
 
 local width = 720
 local height = 440
@@ -336,6 +340,8 @@ local clicksound = create("Sound", {Name = "click", SoundId = "rbxassetid://1193
 local exitsound = create("Sound", {Name = "exit", SoundId = "rbxassetid://12222170", Volume = 1}, gui)
 local slidesound = create("Sound", {Name = "slide", SoundId = "rbxassetid://131677038997771", Volume = 0.35}, gui)
 
+local executesound = create("Sound", {Name = "execute", SoundId = "rbxassetid://12221944", Volume = 1}, gui)
+
 local function playclick()
 	clicksound.TimePosition = 0
 	clicksound:Play()
@@ -420,6 +426,16 @@ local layers = {
 	visualizer = vizlayer,
 }
 
+local oldbackground = create("ImageLabel", {
+	Name = "2015",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	ScaleType = Enum.ScaleType.Crop,
+	Image = "rbxassetid://17896375545",
+	Visible = false,
+}, background)
+layers["2015"] = oldbackground
+
 local imagebackground = create("ImageLabel", {
 	Name = "image",
 	Size = UDim2.fromScale(1, 1),
@@ -496,8 +512,6 @@ local title = create("TextLabel", {
 create("UIPadding", {PaddingLeft = UDim.new(0, 22)}, title)
 paint(title, "TextColor3", "primary", 0)
 
-makelabel(sidebar, "hold the square button to unload", Enum.Font.Gotham, 11, 22, 396, 140, 30, gray).Name = "hint"
-
 local content = create("Frame", {
 	Name = "content",
 	Size = UDim2.new(1, -181, 1, 0),
@@ -545,7 +559,7 @@ local function spawntrail()
 		BorderSizePixel = 0,
 		ZIndex = 0,
 	}, gui)
-	if settings.theme == "modern" then
+	if settings.modern then
 		create("UICorner", {CornerRadius = UDim.new(0, 14 * scale.Scale)}, ghost)
 	end
 	local tween = tweenservice:Create(ghost, TweenInfo.new(0.7, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -585,12 +599,12 @@ local function showpage(name)
 	for pagename, page in pairs(pages) do
 		page.Visible = pagename == name
 	end
-	header.Text = name == "home" and "welcome" or name
-	tweenservice:Create(selector, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = UDim2.fromOffset(0, categoryy[name])}):Play()
+	header.Text = name == "dashboard" and "welcome" or name
+	tweenservice:Create(selector, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Position = UDim2.fromOffset(0, categoryoffsets[name])}):Play()
 end
 
 local function makecategory(name, positiony, icon)
-	categoryy[name] = positiony
+	categoryoffsets[name] = positiony
 
 	local button = create("TextButton", {
 		Name = name,
@@ -666,7 +680,7 @@ local function makecategory(name, positiony, icon)
 	end)
 end
 
-makecategory("home", 84, 170940873)
+makecategory("dashboard", 84, 170940873)
 makecategory("player", 132, 81489458260315)
 makecategory("scripts", 180, 77860784119644)
 if activegameurl then
@@ -802,9 +816,9 @@ local function makeslider(parent, name, order, minimum, maximum, start, rounding
 	}, track)
 
 	local function show(value)
-		value = math.clamp(value, minimum, maximum)
-		knob.Position = UDim2.new((value - minimum) / (maximum - minimum), 0, 0.5, 0)
-		valuelabel.Text = fmtfn(value)
+		local clamped = math.clamp(value, minimum, maximum)
+		knob.Position = UDim2.new((clamped - minimum) / (maximum - minimum), 0, 0.5, 0)
+		valuelabel.Text = fmtfn(math.floor(value * 100 + 0.5) / 100)
 	end
 
 	local function update(x)
@@ -978,12 +992,12 @@ local function makebox(parent, name, order, start, placeholder, onfocuslost)
 end
 
 local homepage = create("Frame", {
-	Name = "home",
+	Name = "dashboard",
 	Size = UDim2.new(1, 0, 1, -68),
 	Position = UDim2.fromOffset(0, 68),
 	BackgroundTransparency = 1,
 }, content)
-pages.home = homepage
+pages.dashboard = homepage
 
 local updatestats
 do
@@ -992,7 +1006,7 @@ makelabel(madecard, "Crimson nullity", Enum.Font.GothamBold, 20, 16, 34, 208, 26
 makelabel(madecard, "creator of crimson lib", Enum.Font.Gotham, 13, 16, 62, 208, 18, gray)
 
 local projectcard = makecard(homepage, "project", 276, 0, 240, 92)
-makelabel(projectcard, "A hub full of functions. Open source.", Enum.Font.Gotham, 14, 16, 34, 208, 44, white)
+makelabel(projectcard, "a swag hub with swag thingys", Enum.Font.Gotham, 14, 16, 34, 208, 44, white)
 
 local statscard = makecard(homepage, "stats", 24, 104, 492, 212)
 local playersvalue = makestat(statscard, "Players", 36)
@@ -1011,6 +1025,17 @@ if filteringok and type(filteringresult) == "boolean" then
 end
 filteringvalue.Text = tostring(filtering)
 
+if not filtering then
+	table.insert(updaters, function()
+		filteringvalue.TextColor3 = Color3.fromHSV(os.clock() * 0.5 % 1, 1, 1)
+	end)
+end
+
+local green = Color3.fromRGB(80, 220, 100)
+local yellow = Color3.fromRGB(245, 220, 70)
+local orange = Color3.fromRGB(255, 150, 50)
+local red = Color3.fromRGB(255, 70, 70)
+
 local function formatage(seconds)
 	local total = math.floor(seconds)
 	local hours = total // 3600
@@ -1026,10 +1051,14 @@ function updatestats(fps)
 	agevalue.Text = formatage(workspace.DistributedGameTime)
 	sessionvalue.Text = formatage(os.clock() - sessionstart)
 	fpsvalue.Text = tostring(math.floor(fps + 0.5))
+	fpsvalue.TextColor3 = fps >= 55 and green or fps >= 40 and yellow or fps >= 25 and orange or red
 	local ok, ping = pcall(function()
 		return player:GetNetworkPing() * 1000
 	end)
 	pingvalue.Text = ok and (math.floor(ping + 0.5) .. " ms") or "-"
+	if ok then
+		pingvalue.TextColor3 = ping <= 80 and green or ping <= 150 and yellow or ping <= 250 and orange or red
+	end
 end
 
 local statstimer = 0
@@ -1049,12 +1078,6 @@ table.insert(updaters, function(delta)
 end)
 end
 
-local starthumanoid = humanoid()
-if starthumanoid then
-	settings.walkspeed = starthumanoid.WalkSpeed
-	settings.jumppower = starthumanoid.JumpPower
-	settings.hipheight = starthumanoid.HipHeight
-end
 if workspace.CurrentCamera then
 	settings.fov = math.floor(workspace.CurrentCamera.FieldOfView + 0.5)
 end
@@ -1088,28 +1111,22 @@ local function setzoom(value)
 	end)
 end
 
-local prevwalk = settings.walkspeed
-local prevjump = settings.jumppower
-local prevhip = settings.hipheight
 local prevfov = settings.fov
 local prevdist = settings.cameradistance
+local originals = {}
 
 loadcfg(settings)
+
+if settings.theme == "modern" then
+	settings.theme = "perlin"
+	settings.modern = true
+end
 
 primary = hsl(settings.hue, settings.saturation, settings.light)
 secondary = hsl(settings.hue2, settings.saturation2, settings.light2)
 imagebackground.Image = "rbxassetid://" .. settings.imageid
 imagebackground.ImageTransparency = 1 - settings.imageopacity
 
-if settings.walkspeed ~= prevwalk then
-	walkchanged = true
-end
-if settings.jumppower ~= prevjump then
-	jumpchanged = true
-end
-if settings.hipheight ~= prevhip then
-	hipchanged = true
-end
 if settings.fov ~= prevfov then
 	fovchanged = true
 end
@@ -1128,7 +1145,6 @@ end
 
 local function setnoclip(state)
 	settings.noclip = state
-	savecfg(settings)
 	if not state then
 		local character = player.Character
 		if character then
@@ -1142,31 +1158,75 @@ local function setnoclip(state)
 	end
 end
 
+local function remember(property)
+	local current = humanoid()
+	if current and originals[property] == nil then
+		originals[property] = current[property]
+	end
+end
+
+local function restore()
+	walkchanged = false
+	jumpchanged = false
+	hipchanged = false
+	local current = humanoid()
+	if current then
+		for property, value in pairs(originals) do
+			pcall(function()
+				current[property] = value
+			end)
+		end
+	end
+	table.clear(originals)
+end
+
+table.insert(connections, player.CharacterAdded:Connect(function()
+	table.clear(originals)
+end))
+
 makeheader(playerscroll, "movement", 1)
 
 local walkslider = makeslider(playerscroll, "walk speed", 2, 0, 200, settings.walkspeed, 1, nil, function(value)
+	remember("WalkSpeed")
 	settings.walkspeed = value
 	walkchanged = true
-	savecfg(settings)
 end)
 
 local jumpslider = makeslider(playerscroll, "jump power", 3, 0, 300, settings.jumppower, 1, nil, function(value)
+	remember("JumpPower")
 	settings.jumppower = value
 	jumpchanged = true
-	savecfg(settings)
 end)
 
 local hipslider = makeslider(playerscroll, "hip height", 4, 0, 30, settings.hipheight, 0.5, nil, function(value)
+	remember("HipHeight")
 	settings.hipheight = value
 	hipchanged = true
-	savecfg(settings)
+end)
+
+table.insert(updaters, function()
+	local current = humanoid()
+	if not current or not main.Visible then
+		return
+	end
+	if not walkchanged then
+		settings.walkspeed = current.WalkSpeed
+		walkslider.set(current.WalkSpeed)
+	end
+	if not jumpchanged then
+		settings.jumppower = current.JumpPower
+		jumpslider.set(current.JumpPower)
+	end
+	if not hipchanged then
+		settings.hipheight = current.HipHeight
+		hipslider.set(current.HipHeight)
+	end
 end)
 
 local nocliptoggle = maketoggle(playerscroll, "noclip", 5, settings.noclip, setnoclip)
 
 local infjumptoggle = maketoggle(playerscroll, "infinite jump", 6, settings.infjump, function(state)
 	settings.infjump = state
-	savecfg(settings)
 end)
 
 makeheader(playerscroll, "camera", 7)
@@ -1227,7 +1287,10 @@ end)
 local scriptsscroll = makescroll("scripts")
 pages.scripts = scriptsscroll
 
-makeheader(scriptsscroll, "loader", 0)
+makeheader(scriptsscroll, "loader", -1)
+
+local search = makebox(scriptsscroll, "search", 0, "", "type a script name", function() end)
+search.row.Visible = true
 
 local scriptnames = {}
 for name in pairs(scripts) do
@@ -1237,8 +1300,15 @@ table.sort(scriptnames)
 
 for index, name in ipairs(scriptnames) do
 	local button = makebutton(scriptsscroll, name, index)
+	search.box:GetPropertyChangedSignal("Text"):Connect(function()
+		button.Visible = string.find(name:lower(), search.box.Text:lower(), 1, true) ~= nil
+	end)
 	button.MouseButton1Click:Connect(function()
-		playclick()
+		if settings.theme == "2015" then
+			executesound:Play()
+		else
+			playclick()
+		end
 		button.Text = name .. "  (loading)"
 		task.spawn(function()
 			local ok = pcall(function()
@@ -1255,11 +1325,21 @@ if activegameurl then
 	local gamescroll = makescroll("game")
 	pages.game = gamescroll
 
+	local reloadbutton
+	local container
+	local moduleconnections = {}
+	local moduleupdaters = {}
+
+	table.insert(updaters, function(delta)
+		for _, updater in ipairs(moduleupdaters) do
+			updater(delta)
+		end
+	end)
+
 	local gameapi = {
-		parent = gamescroll,
 		player = player,
-		connections = connections,
-		updaters = updaters,
+		connections = moduleconnections,
+		updaters = moduleupdaters,
 		placeid = game.PlaceId,
 		gameid = game.GameId,
 		create = create,
@@ -1269,12 +1349,12 @@ if activegameurl then
 		tween = tweenservice,
 		getcolors = function()
 			return primary, secondary
-        end,
+		end,
 		header = function(text, order)
-			return makeheader(gamescroll, text, order or 1)
+			return makeheader(container, text, order or 1)
 		end,
 		button = function(text, order, fn)
-			local b = makebutton(gamescroll, text, order or 2)
+			local b = makebutton(container, text, order or 2)
 			if fn then
 				b.MouseButton1Click:Connect(function()
 					playclick()
@@ -1284,7 +1364,7 @@ if activegameurl then
 			return b
 		end,
 		toggle = function(name, order, start, fn)
-			return maketoggle(gamescroll, name, order or 3, start or false, function(state)
+			return maketoggle(container, name, order or 3, start or false, function(state)
 				playclick()
 				if fn then
 					fn(state)
@@ -1292,38 +1372,91 @@ if activegameurl then
 			end)
 		end,
 		slider = function(name, order, minv, maxv, start, step, fmt, fn)
-			return makeslider(gamescroll, name, order or 4, minv, maxv, start, step or 1, fmt, fn or function() end)
+			return makeslider(container, name, order or 4, minv, maxv, start, step or 1, fmt, fn or function() end)
 		end,
 		box = function(name, order, start, placeholder, fn)
-			return makebox(gamescroll, name, order or 5, start or "", placeholder or "", fn or function() end)
+			return makebox(container, name, order or 5, start or "", placeholder or "", fn or function() end)
 		end,
 	}
 
 	makeheader(gamescroll, "module", 0)
-	local statusbtn = makebutton(gamescroll, "status: loading game module...", 1)
+	local statusbutton = makebutton(gamescroll, "status: loading game module...", 1)
+	reloadbutton = makebutton(gamescroll, "reload module", 2)
+	local loading = false
 
-	task.spawn(function()
-		local ok, raw = pcall(function()
-			return game:HttpGet(activegameurl, true)
-		end)
-		if ok and type(raw) == "string" and #raw > 0 then
-			local fn, err = loadstring(raw)
-			if fn then
-				local rok, rerr = pcall(fn, gameapi)
-				if rok then
-					statusbtn.Text = "status: loaded (" .. tostring(game.PlaceId) .. ")"
+	local function clearmodule()
+		for _, connection in ipairs(moduleconnections) do
+			pcall(function()
+				connection:Disconnect()
+			end)
+		end
+		table.clear(moduleconnections)
+		table.clear(moduleupdaters)
+		if container then
+			container:Destroy()
+		end
+		for _, list in ipairs({themed, roundables, accents}) do
+			for index = #list, 1, -1 do
+				local object = list[index].object
+				if not object:IsDescendantOf(gui) then
+					table.remove(list, index)
+				end
+			end
+		end
+	end
+
+	local function loadmodule()
+		if loading then
+			return
+		end
+		loading = true
+		clearmodule()
+		container = create("Frame", {
+			Name = "container",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			LayoutOrder = 3,
+		}, gamescroll)
+		create("UIListLayout", {Padding = UDim.new(0, 8), SortOrder = Enum.SortOrder.LayoutOrder}, container)
+		gameapi.parent = container
+		statusbutton.Text = "status: loading game module..."
+		task.spawn(function()
+			local ok, raw = pcall(function()
+				return game:HttpGet(activegameurl .. "?t=" .. os.time(), true)
+			end)
+			if ok and type(raw) == "string" and #raw > 0 then
+				local fn, err = loadstring(raw)
+				if fn then
+					local ran, problem = pcall(fn, gameapi)
+					if ran then
+						statusbutton.Text = "status: loaded (" .. tostring(game.PlaceId) .. ")"
+					else
+						statusbutton.Text = "status: runtime error"
+						warn("[crimson lib] game module error: " .. tostring(problem))
+					end
 				else
-					statusbtn.Text = "status: runtime error"
-					warn("[crimson lib] game module error: " .. tostring(rerr))
+					statusbutton.Text = "status: compile error"
+					warn("[crimson lib] game compile error: " .. tostring(err))
 				end
 			else
-				statusbtn.Text = "status: compile error"
-				warn("[crimson lib] game compile error: " .. tostring(err))
+				statusbutton.Text = "status: failed to fetch module"
 			end
-		else
-			statusbtn.Text = "status: failed to fetch module"
-		end
+			if settings.modern then
+				setcorners(true)
+			end
+			applytheme()
+			loading = false
+		end)
+	end
+
+	reloadbutton.MouseButton1Click:Connect(function()
+		playclick()
+		loadmodule()
 	end)
+
+	task.defer(loadmodule)
+	table.insert(connections, {Disconnect = clearmodule})
 end
 
 local settingsscroll = makescroll("settings")
@@ -1397,6 +1530,12 @@ secondaryhue.gradient.Color = ColorSequence.new(rainbow)
 
 local autotoggle = maketoggle(settingsscroll, "auto change color", 10, settings.autocolor, function(state)
 	settings.autocolor = state
+	savecfg(settings)
+end)
+
+local moderntoggle = maketoggle(settingsscroll, "modern design", 10, settings.modern, function(state)
+	settings.modern = state
+	setcorners(state)
 	savecfg(settings)
 end)
 
@@ -1907,19 +2046,19 @@ local function setupaurora()
 		BorderSizePixel = 0,
 	}, auroralayer)
 	aurorasky_gradient = create("UIGradient", {Rotation = 90}, aurorasky)
-	for _ = 1, 45 do
-		local size = math.random(1, 2) * 2
-		local frame = create("Frame", {
+	for _ = 1, 70 do
+		local size = math.random() < 0.85 and math.random(4, 7) or math.random(10, 16)
+		local frame = create("ImageLabel", {
 			Name = "star",
 			Size = UDim2.fromOffset(size, size),
-			Position = UDim2.fromOffset(math.random(0, width - 4), math.random(0, math.floor(height * 0.65))),
-			BackgroundColor3 = white,
+			Position = UDim2.fromOffset(math.random(0, width - size), math.random(0, math.floor(height * 0.65))),
 			BackgroundTransparency = 1,
-			BorderSizePixel = 0,
+			Image = "rbxassetid://112882057182762",
+			ImageTransparency = 1,
 		}, auroralayer)
 		table.insert(aurorastars, {frame = frame, speed = 0.6 + math.random() * 1.8, phase = math.random() * 6.28})
 	end
-	local stripwidth = math.ceil(width / auroracolumns) + 1
+	local stripwidth = width // auroracolumns
 	for layer = 1, 2 do
 		for index = 1, auroracolumns do
 			local x = (index - 1) * (width / auroracolumns)
@@ -1952,7 +2091,7 @@ local function stepaurora(delta)
 	aurorasky_gradient.Color = ColorSequence.new(black, primary:Lerp(black, 0.8))
 	for _, star in ipairs(aurorastars) do
 		local twinkle = 0.5 + 0.5 * math.sin(time * star.speed + star.phase)
-		star.frame.BackgroundTransparency = 1 - twinkle * twinkle * 0.85
+		star.frame.ImageTransparency = 1 - (0.15 + twinkle * twinkle * 0.85)
 	end
 	for _, strip in ipairs(aurorastrips) do
 		local layer = strip.layer
@@ -2222,7 +2361,7 @@ local themesteps = {
 	visualizer = stepviz,
 }
 
-local themenames = {"perlin", "hackerman", "curl flow", "dots", "fire", "black hole", "aurora", "visualizer", "gradient", "custom", "modern"}
+local themenames = {"perlin", "hackerman", "curl flow", "dots", "fire", "black hole", "aurora", "visualizer", "gradient", "custom", "2015", "none"}
 return {
 	curlparticles = curlparticles,
 	dotparticles = dotparticles,
@@ -2364,7 +2503,11 @@ local function settheme(name)
 	end
 	fpsslider.row.Visible = themesteps[name] ~= nil
 	themebutton.Text = "theme: " .. name
-	setcorners(name == "modern")
+	setcorners(settings.modern)
+	local retro = name == "2015"
+	title.Text = '<font color="#8c8c8c" size="12">CS</font>  ' .. (retro and "EPIK HUB!1" or "crimson lib")
+	clicksound.SoundId = retro and "rbxassetid://12221976" or "rbxassetid://119354387183704"
+	slidesound.SoundId = retro and "rbxassetid://12222170" or "rbxassetid://131677038997771"
 	for _, cell in ipairs(cells) do
 		cell.label.TextColor3 = primary
 		cell.label.TextTransparency = 1
@@ -2443,7 +2586,7 @@ local openbutton = create("TextButton", {
 	Name = "button",
 	Size = UDim2.fromScale(1, 1),
 	AnchorPoint = Vector2.new(0, 0),
-	BackgroundTransparency = 0.12,
+	BackgroundTransparency = 0.25,
 	BorderSizePixel = 0,
 	AutoButtonColor = false,
 	Text = "",
@@ -2459,8 +2602,6 @@ local openstroke = create("UIStroke", {
 }, openbutton)
 paint(openstroke, "Color", "primary", 0)
 
-local openhover = create("UIScale", {Scale = 1}, openbutton)
-
 local openicon = create("ImageLabel", {
 	Name = "icon",
 	Size = UDim2.fromScale(0.55, 0.55),
@@ -2470,28 +2611,6 @@ local openicon = create("ImageLabel", {
 	Image = "rbxassetid://11952288204",
 }, openbutton)
 paint(openicon, "ImageColor3", "primary", 0.2)
-
-local openunderline = create("Frame", {
-	Name = "underline",
-	Size = UDim2.fromOffset(16, 2),
-	Position = UDim2.new(0.5, 0, 1, -6),
-	AnchorPoint = Vector2.new(0.5, 0.5),
-	BorderSizePixel = 0,
-}, openbutton)
-paint(openunderline, "BackgroundColor3", "primary", 0)
-create("UICorner", {CornerRadius = UDim.new(1, 0)}, openunderline)
-
-openbutton.MouseEnter:Connect(function()
-	tweenservice:Create(openhover, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {Scale = 1.08}):Play()
-	tweenservice:Create(openstroke, TweenInfo.new(0.15), {Transparency = 0}):Play()
-	tweenservice:Create(openunderline, TweenInfo.new(0.15), {Size = UDim2.fromOffset(26, 2)}):Play()
-end)
-
-openbutton.MouseLeave:Connect(function()
-	tweenservice:Create(openhover, TweenInfo.new(0.15, Enum.EasingStyle.Quad), {Scale = 1}):Play()
-	tweenservice:Create(openstroke, TweenInfo.new(0.15), {Transparency = 0.2}):Play()
-	tweenservice:Create(openunderline, TweenInfo.new(0.15), {Size = UDim2.fromOffset(16, 2)}):Play()
-end)
 
 local orbitlayer = create("Frame", {Name = "orbit", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1}, holder)
 
@@ -2559,14 +2678,8 @@ local function resetall()
 	hipchanged = false
 	fovchanged = false
 
+	restore()
 	local current = humanoid()
-	if current then
-		pcall(function()
-			current.WalkSpeed = defaults.walkspeed
-			current.JumpPower = defaults.jumppower
-			current.HipHeight = defaults.hipheight
-		end)
-	end
 	local camera = workspace.CurrentCamera
 	if camera then
 		camera.FieldOfView = defaults.fov
@@ -2587,9 +2700,6 @@ local function resetall()
 	setnoclip(false)
 	setgameplaypaused(false)
 
-	walkslider.set(defaults.walkspeed)
-	jumpslider.set(defaults.jumppower)
-	hipslider.set(defaults.hipheight)
 	nocliptoggle.set(false)
 	infjumptoggle.set(false)
 	fovslider.set(defaults.fov)
@@ -2602,6 +2712,7 @@ local function resetall()
 	primarylight.set(settings.light)
 	autotoggle.set(false)
 	trailtoggle.set(false)
+	moderntoggle.set(false)
 	hidetoggle.set(false)
 	pausedtoggle.set(false)
 	mainsizeslider.set(settings.mainscale)
@@ -2662,6 +2773,13 @@ local function unload()
 	pressing = false
 	holdbar.Visible = false
 	stopmusic()
+	restore()
+	setnoclip(false)
+	settings.infjump = false
+	guiservice:SetGameplayPausedNotificationEnabled(true)
+	if delfile and isfile and isfile(srcfile) then
+		pcall(delfile, srcfile)
+	end
 	exitsound.Parent = soundservice
 	exitsound:Play()
 	debris:AddItem(exitsound, 8)
@@ -2684,7 +2802,9 @@ local function unload()
 	end
 	g.cl_sys.exit = nil
 	gui:Destroy()
-	script:Destroy()
+	pcall(function()
+		script:Destroy()
+	end)
 end
 
 openbutton.InputBegan:Connect(function(input)
@@ -2815,6 +2935,10 @@ applytheme = function()
 	end
 	primary = hsl(settings.hue, settings.saturation, settings.light)
 	secondary = hsl(settings.hue2, settings.saturation2, settings.light2)
+	if settings.theme == "2015" then
+		primary = hsl(0.56, 1, 0.5)
+		secondary = hsl(0.56, 1, 0.2)
+	end
 	for _, item in ipairs(themed) do
 		local source = item.kind == "secondary" and secondary or primary
 		item.object[item.property] = source:Lerp(black, item.mix)
@@ -2881,6 +3005,7 @@ table.insert(connections, runservice.Heartbeat:Connect(function(delta)
 		local current = humanoid()
 		if current then
 			if walkchanged and current.WalkSpeed ~= settings.walkspeed then
+				remember("WalkSpeed")
 				current.WalkSpeed = settings.walkspeed
 			end
 			if jumpchanged then
@@ -2888,10 +3013,12 @@ table.insert(connections, runservice.Heartbeat:Connect(function(delta)
 					current.UseJumpPower = true
 				end
 				if current.JumpPower ~= settings.jumppower then
+					remember("JumpPower")
 					current.JumpPower = settings.jumppower
 				end
 			end
 			if hipchanged and current.HipHeight ~= settings.hipheight then
+				remember("HipHeight")
 				current.HipHeight = settings.hipheight
 			end
 		end
@@ -2918,6 +3045,8 @@ g.cl_sys.exit = function()
 	pressing = false
 	holdbar.Visible = false
 	stopmusic()
+	restore()
+	setnoclip(false)
 	for _, connection in ipairs(connections) do
 		pcall(function()
 			connection:Disconnect()
@@ -2930,6 +3059,75 @@ g.cl_sys.exit = function()
 	end
 end
 
+do
+	local teleport = game:GetService("TeleportService")
+
+	local function dashbutton(text, x, action)
+		local button = makebutton(homepage, text, 1)
+		button.Size = UDim2.fromOffset(117, 32)
+		button.Position = UDim2.fromOffset(24 + x * 125, 328)
+		button.MouseButton1Click:Connect(function()
+			playclick()
+			action(button)
+		end)
+	end
+
+	local function flash(button, message)
+		local original = button.Name
+		button.Text = message
+		task.delay(2, function()
+			button.Text = original
+		end)
+	end
+
+	dashbutton("rejoin", 0, function()
+		if #players:GetPlayers() <= 1 then
+			player:Kick("rejoining...")
+			task.wait(0.3)
+			teleport:Teleport(game.PlaceId, player)
+		else
+			teleport:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+		end
+	end)
+
+	dashbutton("server hop", 1, function(button)
+		button.Text = "searching..."
+		local ok, result = pcall(function()
+			local url = "https://games.roblox.com/v1/games/" .. game.PlaceId .. "/servers/Public?sortOrder=Desc&excludeFullGames=true&limit=100"
+			return http:JSONDecode(game:HttpGet(url))
+		end)
+		local servers = {}
+		if ok and result.data then
+			for _, server in ipairs(result.data) do
+				if server.id ~= game.JobId and server.playing < server.maxPlayers then
+					table.insert(servers, server.id)
+				end
+			end
+		end
+		if #servers == 0 then
+			flash(button, "none found")
+			return
+		end
+		flash(button, "teleporting...")
+		teleport:TeleportToPlaceInstance(game.PlaceId, servers[math.random(#servers)], player)
+	end)
+
+	dashbutton("unload hub", 2, unload)
+
+	dashbutton("reload hub", 3, function(button)
+		local code = g.cl_src
+		if not code and isfile and readfile and isfile(srcfile) then
+			code = readfile(srcfile)
+		end
+		local fn = code and loadstring(code)
+		if fn then
+			task.spawn(fn)
+		else
+			flash(button, "no source")
+		end
+	end)
+end
+
 if writefile and g.cl_src then
 	pcall(function()
 		writefile(srcfile, g.cl_src)
@@ -2938,7 +3136,7 @@ end
 
 queueauto()
 settheme(settings.theme)
-showpage("home")
+showpage("dashboard")
 updatestats(60)
 
 local function path(item)
@@ -3018,15 +3216,21 @@ task.spawn(function()
 	end
 
 	logline("[hub]/ready")
-    print("[hub] crimson lib V"..ver)
+	print("[hub] crimson lib v" .. ver)
 	task.wait(0.6)
-
-	local fade = tweenservice:Create(loglabel, TweenInfo.new(0.5), {TextTransparency = 1})
-	fade:Play()
-	fade.Completed:Wait()
-	loglabel:Destroy()
 
 	ready = true
 	updatebutton()
 	tweenservice:Create(openscale, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = settings.buttonscale}):Play()
+
+	loglabel.Text = "[hub] loaded successfully, press " .. settings.togglekey .. " to open"
+	loglabel.TextTransparency = 0
+	loglabel.TextStrokeColor3 = black
+	loglabel.TextStrokeTransparency = 0
+	task.wait(3)
+
+	local fade = tweenservice:Create(loglabel, TweenInfo.new(0.5), {TextTransparency = 1, TextStrokeTransparency = 1})
+	fade:Play()
+	fade.Completed:Wait()
+	loglabel:Destroy()
 end)
