@@ -1,5 +1,5 @@
 local g = getgenv and getgenv() or _G
-local ver = "4.7"
+local ver = "4.8"
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
 	pcall(function()
@@ -123,6 +123,7 @@ local scripts = {
 	["Fly R15"] = "https://raw.githubusercontent.com/396abc/Script/refs/heads/main/FlyR15.lua",
 	["The Creature R15"] = "https://raw.githubusercontent.com/hotdogbr/sabonetegravido/main/tcr15",
 	["Kron Hub (Lumber Tycoon 2)"] = "https://rawscripts.net/raw/Lumber-Tycoon-2-Kron-Hub-20796",
+	["Brookhaven RP Sander XY"] = "https://rawscripts.net/raw/Brookhaven-RP-Sander-XY-35845",
 }
 
 local gamemodules = {
