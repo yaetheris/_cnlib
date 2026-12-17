@@ -1,5 +1,5 @@
 local g = getgenv and getgenv() or _G
-local ver = "4.8"
+local ver = "5.1"
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
 	pcall(function()
@@ -10,7 +10,7 @@ end
 local cfgfile = "crimson_lib_cfg.json"
 local srcfile = "crimson_lib_src.lua"
 local http = game:GetService("HttpService")
-local unsaved = {walkspeed = true, jumppower = true, hipheight = true, noclip = true, infjump = true}
+local unsaved = {walkspeed = true, jumppower = true, hipheight = true, noclip = true, infjump = true, quickrespawn = true}
 
 local function savecfg(tbl)
 	if not writefile or not tbl then
@@ -56,6 +56,14 @@ local function queueauto()
 			local g = getgenv and getgenv() or _G
 			if g.cl_queued then
 				return
+			end
+			if isfile and readfile and isfile("crimson_lib_cfg.json") then
+				local ok, data = pcall(function()
+					return game:GetService("HttpService"):JSONDecode(readfile("crimson_lib_cfg.json"))
+				end)
+				if ok and data.autorun == false then
+					return
+				end
 			end
 			g.cl_queued = true
 			task.spawn(function()
@@ -129,6 +137,7 @@ local scripts = {
 local gamemodules = {
 	[86164638330564] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/86164638330564",
 	[92432535588391] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/92432535588391",
+	[4924922222] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/4924922222",
 	[155615604] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/155615604",
 }
 
@@ -169,6 +178,11 @@ local settings = {
 	vizsensitivity = 1,
 	vizsmooth = 0.6,
 	togglekey = "F5",
+	translate = true,
+	autorun = true,
+	quickrespawn = false,
+	buttonx = -1,
+	buttony = 0.5,
 }
 
 local width = 720
@@ -176,7 +190,9 @@ local height = 440
 local columns = 30
 local rows = 20
 local orbitradius = 34
-local holdlength = 1.5
+local mobile = game:GetService("UserInputService").TouchEnabled and not game:GetService("UserInputService").KeyboardEnabled
+local activeinput
+local activerelease
 local letters = "01ABCDEFGHKMNRXZ#$%&@?!"
 
 local primary
@@ -197,9 +213,6 @@ local walkchanged = false
 local jumpchanged = false
 local hipchanged = false
 local fovchanged = false
-local pressing = false
-local presstime = 0
-local bartween
 local bgtimer = 0
 local lasttrail = 0
 local lastslide = 0
@@ -397,6 +410,16 @@ roundable(main, 14)
 
 local scale = create("UIScale", {Scale = 1}, main)
 
+local function mainscale()
+	if not mobile then
+		return settings.mainscale
+	end
+	local camera = workspace.CurrentCamera
+	local view = camera and camera.ViewportSize or Vector2.new(width, height)
+	local fit = math.min(1, (view.X - 24) / width, (view.Y - 24) / height)
+	return fit * math.min(settings.mainscale, 1)
+end
+
 local function localmouse()
 	local mouse = userinput:GetMouseLocation()
 	local inset = guiservice:GetGuiInset()
@@ -512,6 +535,8 @@ local title = create("TextLabel", {
 }, sidebar)
 create("UIPadding", {PaddingLeft = UDim.new(0, 22)}, title)
 paint(title, "TextColor3", "primary", 0)
+
+makelabel(sidebar, "v" .. ver, Enum.Font.Gotham, 11, 22, 50, 100, 14, gray)
 
 local content = create("Frame", {
 	Name = "content",
@@ -756,6 +781,7 @@ local function makeheader(parent, text, order)
 		LayoutOrder = order,
 	}, parent)
 	paint(label, "TextColor3", "primary", 0)
+	return label
 end
 
 local function makeslider(parent, name, order, minimum, maximum, start, rounding, formatter, onchange)
@@ -822,6 +848,8 @@ local function makeslider(parent, name, order, minimum, maximum, start, rounding
 		valuelabel.Text = fmtfn(math.floor(value * 100 + 0.5) / 100)
 	end
 
+	local slider
+
 	local function update(x)
 		local alpha = math.clamp((x - track.AbsolutePosition.X) / track.AbsoluteSize.X, 0, 1)
 		local value = minimum + (maximum - minimum) * alpha
@@ -837,13 +865,20 @@ local function makeslider(parent, name, order, minimum, maximum, start, rounding
 	hit.InputBegan:Connect(function(input)
 		if ispress(input) then
 			activeslider = update
+			activeinput = input
+			activerelease = slider.release
+			local scroller = parent:IsA("ScrollingFrame") and parent or parent:FindFirstAncestorWhichIsA("ScrollingFrame")
+			if scroller then
+				scroller.ScrollingEnabled = false
+			end
 			update(input.Position.X)
 		end
 	end)
 
 	show(start)
 
-	return {row = row, gradient = trackgradient, set = show}
+	slider = {row = row, gradient = trackgradient, set = show}
+	return slider
 end
 
 local function maketoggle(parent, name, order, start, onchange)
@@ -910,7 +945,7 @@ local function maketoggle(parent, name, order, start, onchange)
 		onchange(state)
 	end)
 
-	return {set = setstate}
+	return {set = setstate, row = row}
 end
 
 local function makebutton(parent, text, order)
@@ -1084,6 +1119,10 @@ if workspace.CurrentCamera then
 end
 settings.cameradistance = math.min(math.floor(player.CameraMaxZoomDistance + 0.5), 200)
 
+if mobile then
+	settings.fps = 20
+end
+
 local defaults = {}
 for key, value in pairs(settings) do
 	defaults[key] = value
@@ -1230,6 +1269,49 @@ local infjumptoggle = maketoggle(playerscroll, "infinite jump", 6, settings.infj
 	settings.infjump = state
 end)
 
+local respawntoggle = maketoggle(playerscroll, "quick respawn", 6, settings.quickrespawn, function(state)
+	settings.quickrespawn = state
+end)
+
+local forcebutton = makebutton(playerscroll, "force reset", 6)
+forcebutton.MouseButton1Click:Connect(function()
+	playclick()
+	local current = humanoid()
+	if current then
+		current:SetStateEnabled(Enum.HumanoidStateType.Dead, true)
+		current.Health = 0
+		current:ChangeState(Enum.HumanoidStateType.Dead)
+		current.Parent:BreakJoints()
+	end
+end)
+
+do
+	local deathspot
+
+	local function watch(character)
+		local current = character:WaitForChild("Humanoid", 10)
+		local root = character:WaitForChild("HumanoidRootPart", 10)
+		if not current or not root then
+			return
+		end
+		if deathspot and settings.quickrespawn then
+			task.wait(0.2)
+			character:PivotTo(deathspot)
+		end
+		deathspot = nil
+		table.insert(connections, current.Died:Connect(function()
+			if settings.quickrespawn then
+				deathspot = root.CFrame
+			end
+		end))
+	end
+
+	table.insert(connections, player.CharacterAdded:Connect(watch))
+	if player.Character then
+		task.spawn(watch, player.Character)
+	end
+end
+
 makeheader(playerscroll, "camera", 7)
 
 local fovslider = makeslider(playerscroll, "field of view", 8, 30, 120, settings.fov, 1, nil, function(value)
@@ -1292,6 +1374,12 @@ makeheader(scriptsscroll, "loader", -1)
 
 local search = makebox(scriptsscroll, "search", 0, "", "type a script name", function() end)
 search.row.Visible = true
+
+if mobile then
+	local warning = makelabel(scriptsscroll, "keep in mind that some scripts do not support mobile!", Enum.Font.GothamMedium, 13, 0, 0, 0, 34, Color3.fromRGB(245, 220, 70))
+	warning.Size = UDim2.new(1, 0, 0, 34)
+	warning.LayoutOrder = -2
+end
 
 local scriptnames = {}
 for name in pairs(scripts) do
@@ -1463,15 +1551,22 @@ end
 local settingsscroll = makescroll("settings")
 pages.settings = settingsscroll
 
-local function scrolltoend()
+local function reveal(object, top)
 	task.spawn(function()
 		task.wait(0.06)
-		local goal = math.max(0, settingsscroll.AbsoluteCanvasSize.Y - settingsscroll.AbsoluteWindowSize.Y)
-		tweenservice:Create(settingsscroll, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {CanvasPosition = Vector2.new(0, goal)}):Play()
+		local size = hubopen and mainscale() or 1
+		local bottom = object.AbsolutePosition.Y + object.AbsoluteSize.Y
+		local windowbottom = settingsscroll.AbsolutePosition.Y + settingsscroll.AbsoluteSize.Y
+		local room = top.AbsolutePosition.Y - settingsscroll.AbsolutePosition.Y
+		local move = math.min(bottom - windowbottom, room) / size
+		if move > 0 then
+			local goal = settingsscroll.CanvasPosition + Vector2.new(0, move + 8)
+			tweenservice:Create(settingsscroll, TweenInfo.new(0.25, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {CanvasPosition = goal}):Play()
+		end
 	end)
 end
 
-makeheader(settingsscroll, "keybinds", 1)
+local keyheader = makeheader(settingsscroll, "keybinds", 1)
 
 local keybutton = makebutton(settingsscroll, "toggle hub: " .. settings.togglekey, 2)
 
@@ -1546,7 +1641,7 @@ local trailtoggle = maketoggle(settingsscroll, "drag trail", 11, settings.dragtr
 end)
 
 local function updatebutton()
-	holder.Visible = ready and not settings.hidebutton
+	holder.Visible = ready and (mobile or not settings.hidebutton)
 end
 
 local hidetoggle = maketoggle(settingsscroll, "hide open button", 12, settings.hidebutton, function(state)
@@ -1565,17 +1660,128 @@ end
 
 local pausedtoggle = maketoggle(settingsscroll, "hide gameplay paused", 13, settings.gameplaypaused, setgameplaypaused)
 
+local autoruntoggle = maketoggle(settingsscroll, "run after teleport", 13, settings.autorun, function(state)
+	settings.autorun = state
+	savecfg(settings)
+end)
+
+local language
+do
+	local localization = game:GetService("LocalizationService")
+	local locale = localization.RobloxLocaleId:sub(1, 2):lower()
+	if locale == "pt" or locale == "es" then
+		language = locale
+	else
+		local ok, country = pcall(function()
+			return localization:GetCountryRegionForPlayerAsync(player)
+		end)
+		if ok then
+			local spanish = {ES = true, MX = true, AR = true, CO = true, CL = true, PE = true, VE = true, EC = true, GT = true, CU = true, BO = true, DO = true, HN = true, PY = true, SV = true, NI = true, CR = true, PA = true, UY = true, PR = true}
+			if country == "BR" or country == "PT" then
+				language = "pt"
+			elseif spanish[country] then
+				language = "es"
+			end
+		end
+	end
+end
+
+local words = {}
+local originaltext = setmetatable({}, {__mode = "k"})
+local shown = setmetatable({}, {__mode = "k"})
+
+local function upper(text)
+	local result = text:upper()
+	for low, high in pairs({["á"] = "Á", ["ã"] = "Ã", ["â"] = "Â", ["ç"] = "Ç", ["é"] = "É", ["ê"] = "Ê", ["í"] = "Í", ["ó"] = "Ó", ["õ"] = "Õ", ["ô"] = "Ô", ["ú"] = "Ú", ["ñ"] = "Ñ"}) do
+		result = result:gsub(low, high)
+	end
+	return result
+end
+
+local function translate(text)
+	local list = settings.translate and language and words[language]
+	if not list then
+		return text
+	end
+	local found = list[text:lower()]
+	if found then
+		if text == text:upper() then
+			return upper(found)
+		elseif text:match("^%u") then
+			return found:sub(1, 1):upper() .. found:sub(2)
+		end
+		return found
+	end
+	local name, state = text:match("^(.-)  %((%a+)%)$")
+	if name then
+		return translate(name) .. "  (" .. translate(state) .. ")"
+	end
+	local key, value = text:match("^([^:<]+): (.+)$")
+	if key then
+		return translate(key) .. ": " .. translate(value)
+	end
+	return text
+end
+
+local function refresh(object)
+	local property = object:IsA("TextBox") and "PlaceholderText" or "Text"
+	if object[property] ~= shown[object] then
+		originaltext[object] = object[property]
+	end
+	shown[object] = translate(originaltext[object])
+	if object[property] ~= shown[object] then
+		object[property] = shown[object]
+	end
+end
+
+local function watchtext(object)
+	if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
+		if object.Name == "log" or object.Name == "letter" or object:IsDescendantOf(background) then
+			return
+		end
+		local property = object:IsA("TextBox") and "PlaceholderText" or "Text"
+		object:GetPropertyChangedSignal(property):Connect(function()
+			refresh(object)
+		end)
+		refresh(object)
+	end
+end
+
+local function refreshall()
+	for _, object in ipairs(gui:GetDescendants()) do
+		if originaltext[object] then
+			refresh(object)
+		end
+	end
+end
+
+local translatetoggle
+if language then
+	translatetoggle = maketoggle(settingsscroll, "automatic translation", 13, settings.translate, function(state)
+		settings.translate = state
+		savecfg(settings)
+		refreshall()
+	end)
+end
+
+if mobile then
+	keyheader.Visible = false
+	keybutton.Visible = false
+end
+
 makeheader(settingsscroll, "ui scaling", 14)
 
 local openscale
 
 local mainsizeslider = makeslider(settingsscroll, "main size", 15, 0.5, 1.5, settings.mainscale, 0.05, multiplierformat, function(value)
 	settings.mainscale = value
+end)
+mainsizeslider.release = function()
 	if hubopen then
-		scale.Scale = value
+		scale.Scale = mainscale()
 	end
 	savecfg(settings)
-end)
+end
 
 local buttonsizeslider = makeslider(settingsscroll, "button size", 16, 0.6, 1.6, settings.buttonscale, 0.05, multiplierformat, function(value)
 	settings.buttonscale = value
@@ -1584,6 +1790,8 @@ local buttonsizeslider = makeslider(settingsscroll, "button size", 16, 0.6, 1.6,
 	end
 	savecfg(settings)
 end)
+
+hidetoggle.row.Visible = not mobile
 
 makeheader(settingsscroll, "theme", 17)
 
@@ -2392,6 +2600,18 @@ end)()
 local themesteps = fx.themesteps
 local themenames = fx.themenames
 local vizmodes = fx.vizmodes
+if mobile then
+	local allowed = {}
+	for _, name in ipairs(themenames) do
+		if name ~= "fire" and name ~= "dots" then
+			table.insert(allowed, name)
+		end
+	end
+	themenames = allowed
+	if settings.theme == "fire" or settings.theme == "dots" then
+		settings.theme = "perlin"
+	end
+end
 local stopmusic = fx.stopmusic
 local playmusic = fx.playmusic
 local themebutton = makebutton(settingsscroll, "theme: perlin", 18)
@@ -2561,7 +2781,13 @@ for index, name in ipairs(themenames) do
 		playclick()
 		settheme(name)
 		dropdown.Visible = false
-		scrolltoend()
+		local last = themebutton
+		for _, row in ipairs({fpsslider.row, imagebox.row, opacityslider.row, firesizeslider.row, unpack(vizrows)}) do
+			if row.Visible and row.LayoutOrder > last.LayoutOrder then
+				last = row
+			end
+		end
+		reveal(last, themebutton)
 	end)
 end
 
@@ -2569,7 +2795,7 @@ themebutton.MouseButton1Click:Connect(function()
 	playclick()
 	dropdown.Visible = not dropdown.Visible
 	if dropdown.Visible then
-		scrolltoend()
+		reveal(dropdown, themebutton)
 	end
 end)
 
@@ -2641,24 +2867,23 @@ local function squircle(angle, radius)
 	return shape(c) * radius, shape(s) * radius
 end
 
-local holdbar = create("Frame", {
-	Name = "holdbar",
-	Size = UDim2.fromOffset(0, 3),
-	Position = UDim2.new(0.5, 0, 0, 68),
-	AnchorPoint = Vector2.new(0.5, 0),
-	BorderSizePixel = 0,
-}, holder)
-paint(holdbar, "BackgroundColor3", "primary", 0)
-create("UICorner", {CornerRadius = UDim.new(1, 0)}, holdbar)
+local function placebutton()
+	if settings.buttonx < 0 then
+		holder.Position = UDim2.new(0, 60, 0.5, 0)
+	else
+		holder.Position = UDim2.fromScale(settings.buttonx, settings.buttony)
+	end
+end
+placebutton()
 
 local function sethub(state)
 	hubopen = state
 	if state then
 		main.Visible = true
-		scale.Scale = settings.mainscale * 0.9
-		tweenservice:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = settings.mainscale}):Play()
+		scale.Scale = mainscale() * 0.9
+		tweenservice:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = mainscale()}):Play()
 	else
-		local tween = tweenservice:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Scale = settings.mainscale * 0.9})
+		local tween = tweenservice:Create(scale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Scale = mainscale() * 0.9})
 		tween.Completed:Connect(function()
 			if not hubopen then
 				main.Visible = false
@@ -2715,6 +2940,13 @@ local function resetall()
 	trailtoggle.set(false)
 	moderntoggle.set(false)
 	hidetoggle.set(false)
+	respawntoggle.set(false)
+	autoruntoggle.set(true)
+	if translatetoggle then
+		translatetoggle.set(true)
+		refreshall()
+	end
+	placebutton()
 	pausedtoggle.set(false)
 	mainsizeslider.set(settings.mainscale)
 	buttonsizeslider.set(settings.buttonscale)
@@ -2733,7 +2965,7 @@ local function resetall()
 	fx.applyaudio()
 
 	if hubopen then
-		scale.Scale = settings.mainscale
+		scale.Scale = mainscale()
 	end
 	if ready then
 		openscale.Scale = settings.buttonscale
@@ -2748,20 +2980,24 @@ local function resetall()
 end
 
 local resettoken = 0
+local confirming = false
 resetallbutton.MouseButton1Click:Connect(function()
 	playclick()
-	if resetallbutton.Text == "reset all settings" then
+	if not confirming then
+		confirming = true
 		resettoken = resettoken + 1
 		local mine = resettoken
 		resetallbutton.Text = "click again to confirm"
 		task.delay(3, function()
 			if resettoken == mine then
+				confirming = false
 				resetallbutton.Text = "reset all settings"
 			end
 		end)
 		return
 	end
 	resettoken = resettoken + 1
+	confirming = false
 	resetallbutton.Text = "reset all settings"
 	resetall()
 end)
@@ -2771,8 +3007,6 @@ local function unload()
 		return
 	end
 	leaving = true
-	pressing = false
-	holdbar.Visible = false
 	stopmusic()
 	restore()
 	setnoclip(false)
@@ -2808,21 +3042,19 @@ local function unload()
 	end)
 end
 
+local buttoninput
+local buttonstart
+local buttonorigin
+local buttonmoved = false
+
 openbutton.InputBegan:Connect(function(input)
 	if not ispress(input) or leaving then
 		return
 	end
-	pressing = true
-	presstime = os.clock()
-	local mine = presstime
-	holdbar.Size = UDim2.fromOffset(0, 3)
-	bartween = tweenservice:Create(holdbar, TweenInfo.new(holdlength, Enum.EasingStyle.Linear), {Size = UDim2.fromOffset(46, 3)})
-	bartween:Play()
-	task.delay(holdlength, function()
-		if pressing and presstime == mine then
-			unload()
-		end
-	end)
+	buttoninput = input
+	buttonstart = input.Position
+	buttonorigin = holder.AbsolutePosition + holder.AbsoluteSize / 2 - gui.AbsolutePosition
+	buttonmoved = false
 end)
 
 table.insert(connections, userinput.InputBegan:Connect(function(input, processed)
@@ -2850,6 +3082,16 @@ table.insert(connections, userinput.InputChanged:Connect(function(input)
 	if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then
 		return
 	end
+	if buttoninput and (input == buttoninput or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		local delta = input.Position - buttonstart
+		if buttonmoved or delta.Magnitude > 8 then
+			buttonmoved = true
+			local view = gui.AbsoluteSize
+			settings.buttonx = math.clamp((buttonorigin.X + delta.X) / view.X, 0.04, 0.96)
+			settings.buttony = math.clamp((buttonorigin.Y + delta.Y) / view.Y, 0.06, 0.94)
+			placebutton()
+		end
+	end
 	if dragging then
 		local clock = os.clock()
 		if settings.dragtrail and clock - lasttrail > 0.012 then
@@ -2859,7 +3101,7 @@ table.insert(connections, userinput.InputChanged:Connect(function(input)
 		local delta = input.Position - dragstart
 		main.Position = UDim2.new(startposition.X.Scale, startposition.X.Offset + delta.X, startposition.Y.Scale, startposition.Y.Offset + delta.Y)
 	end
-	if activeslider then
+	if activeslider and (input == activeinput or input.UserInputType == Enum.UserInputType.MouseMovement) then
 		activeslider(input.Position.X)
 	end
 end))
@@ -2869,14 +3111,23 @@ table.insert(connections, userinput.InputEnded:Connect(function(input)
 		return
 	end
 	dragging = false
-	activeslider = nil
-	if pressing then
-		pressing = false
-		if bartween then
-			bartween:Cancel()
+	if activeslider and (input == activeinput or input.UserInputType == Enum.UserInputType.MouseButton1) then
+		activeslider = nil
+		playerscroll.ScrollingEnabled = true
+		settingsscroll.ScrollingEnabled = true
+		if pages.game then
+			pages.game.ScrollingEnabled = true
 		end
-		holdbar.Size = UDim2.fromOffset(0, 3)
-		if os.clock() - presstime < holdlength then
+		if activerelease then
+			activerelease()
+			activerelease = nil
+		end
+	end
+	if buttoninput and (input == buttoninput or input.UserInputType == Enum.UserInputType.MouseButton1) then
+		buttoninput = nil
+		if buttonmoved then
+			savecfg(settings)
+		else
 			playclick()
 			sethub(not hubopen)
 		end
@@ -3043,8 +3294,6 @@ end))
 
 g.cl_sys.exit = function()
 	leaving = true
-	pressing = false
-	holdbar.Visible = false
 	stopmusic()
 	restore()
 	setnoclip(false)
@@ -3132,6 +3381,32 @@ end
 if writefile and g.cl_src then
 	pcall(function()
 		writefile(srcfile, g.cl_src)
+	end)
+end
+
+for _, object in ipairs(gui:GetDescendants()) do
+	watchtext(object)
+end
+table.insert(connections, gui.DescendantAdded:Connect(watchtext))
+
+task.spawn(function()
+	local ok, data = pcall(function()
+		return http:JSONDecode(game:HttpGet("https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/lang.json?t=" .. os.time()))
+	end)
+	if ok and type(data) == "table" then
+		words = data
+		refreshall()
+	end
+end)
+
+if mobile then
+	table.insert(updaters, function()
+		if hubopen then
+			local goal = mainscale()
+			if math.abs(scale.Scale - goal) > 0.12 then
+				scale.Scale = goal
+			end
+		end
 	end)
 end
 
@@ -3224,7 +3499,10 @@ task.spawn(function()
 	updatebutton()
 	tweenservice:Create(openscale, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = settings.buttonscale}):Play()
 
-	loglabel.Text = "[hub] loaded successfully, press " .. settings.togglekey .. " to open"
+	loglabel.Text = "[hub] " .. translate("loaded successfully")
+	if not mobile then
+		loglabel.Text = loglabel.Text .. ", " .. translate("press to open") .. ": " .. settings.togglekey
+	end
 	loglabel.TextTransparency = 0
 	loglabel.TextStrokeColor3 = black
 	loglabel.TextStrokeTransparency = 0
