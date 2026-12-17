@@ -8,7 +8,7 @@ local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
 local Teams = game:GetService("Teams")
 local HttpService = game:GetService("HttpService")
-local ver = "7"
+local ver = "8"
 
 local LocalPlayer = api.player or Players.LocalPlayer
 local mousehidden = false
@@ -56,6 +56,11 @@ local function trackConn(conn)
 		table.insert(api.connections, conn)
 	end
 	return conn
+end
+
+local function isMobileDevice()
+	return (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
+		or (UserInputService.TouchEnabled and workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X < 900 and not UserInputService.KeyboardEnabled)
 end
 
 local function getThemeColors()
@@ -119,7 +124,7 @@ local DefaultSettings = {
 
 	ColorfulBullets = true,
 	BetterBullets = false,
-    ShowRealBulletPath = false,
+	ShowRealBulletPath = false,
 	CustomCrosshair = false,
 	CrosshairStyle = "Cross",
 	CrosshairGap = 5,
@@ -164,6 +169,13 @@ local function getSafeGuiParent()
 end
 
 local function setcrosshairmouse(hide)
+	if isMobileDevice() then
+		if mousehidden then
+			mousehidden = false
+			pcall(function() UserInputService.MouseIconEnabled = true end)
+		end
+		return
+	end
 	if hide and not mousehidden then
 		mousehidden = true
 		pcall(function()
@@ -181,7 +193,7 @@ local function getCrosshairPos()
 	local cam = Workspace.CurrentCamera
 	if cam then
 		if UserInputService.MouseBehavior == Enum.MouseBehavior.LockCenter
-			or (UserInputService.TouchEnabled and not UserInputService.MouseEnabled) then
+			or isMobileDevice() then
 			return Vector2.new(cam.ViewportSize.X * 0.5, cam.ViewportSize.Y * 0.5)
 		end
 		local pos = UserInputService:GetMouseLocation()
@@ -1649,6 +1661,7 @@ end
 local SilentAim = (function()
 	local lastRollTime, lastRollOk, lastRollPlayer, lastRollPart = 0, false, nil, nil
 	local hooksInstalled, tracersHooked, lastShotInput, lastFire, shooting = false, false, 0, 0, false
+	local activeTouches = {}
 	local lastWhiteAt = 0
 
 	local function drawWhiteBulletOnce(orig, aimPos)
@@ -1910,8 +1923,8 @@ local SilentAim = (function()
 			if not Settings.SilentAim or typeof(orig) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 25 then
 				return nil
 			end
-			local isMobile = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-			if not isMobile and (os.clock() - lastShotInput) >= 0.25 and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+			local mobile = isMobileDevice()
+			if not mobile and (os.clock() - lastShotInput) >= 0.25 and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
 				return nil
 			end
 			local char, _, root = getCharacter()
@@ -2069,7 +2082,10 @@ local SilentAim = (function()
 
 	local function tryShoot()
 		local env = (typeof(getgenv) == "function" and getgenv()) or _G
-		if hooksInstalled or env._NF_NamecallHookedV4 or env._NF_HookIntercepted or not Settings.SilentAim then
+		if not Settings.SilentAim then
+			return
+		end
+		if env._NF_HookIntercepted then
 			return
 		end
 		local char = LocalPlayer.Character
@@ -2104,7 +2120,7 @@ local SilentAim = (function()
 			return
 		end
 		local env = (typeof(getgenv) == "function" and getgenv()) or _G
-		if not hooksInstalled and not env._NF_NamecallHookedV4 and not env._NF_HookIntercepted then
+		if not env._NF_HookIntercepted then
 			tryShoot()
 		end
 	end
@@ -2119,6 +2135,7 @@ local SilentAim = (function()
 		elseif ut == Enum.UserInputType.Touch then
 			lastShotInput = os.clock()
 			if not gpe then
+				activeTouches[input] = true
 				shooting = true
 				triggerFallbackCheck()
 			end
@@ -2127,17 +2144,24 @@ local SilentAim = (function()
 
 	trackConn(UserInputService.InputEnded:Connect(function(input)
 		local ut = input.UserInputType
-		if ut == Enum.UserInputType.MouseButton1 or ut == Enum.UserInputType.Touch then
+		if ut == Enum.UserInputType.Touch then
+			activeTouches[input] = nil
+			if next(activeTouches) == nil then
+				shooting = false
+			end
+		elseif ut == Enum.UserInputType.MouseButton1 then
 			shooting = false
 		end
 	end))
 
 	trackConn(RunService.Heartbeat:Connect(function()
-		if shooting and Settings.SilentAim and not hooksInstalled then
-			local isMobile = UserInputService.TouchEnabled and not UserInputService.MouseEnabled
-			if isMobile or UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
-				tryShoot()
-			else
+		if shooting and Settings.SilentAim then
+			local mobile = isMobileDevice()
+			if mobile then
+				if next(activeTouches) == nil and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
+					shooting = false
+				end
+			elseif not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
 				shooting = false
 			end
 		end
@@ -2181,6 +2205,7 @@ local SilentAim = (function()
 		trackConn(char.ChildRemoved:Connect(function(c)
 			if c:IsA("Tool") then
 				shooting = false
+				table.clear(activeTouches)
 				if actConn then
 					actConn:Disconnect()
 					actConn = nil
@@ -2203,7 +2228,23 @@ local WeaponHUD = (function()
 	local reloadFrame, reloadFill, reloadTimeLbl, reloadTitleLbl, reloadStroke, reloadAccent
 	local reloadStates = setmetatable({}, { __mode = "k" })
 	local observedMax = setmetatable({}, { __mode = "k" })
-	local defBox, defLbl, defGui, lastScan = nil, nil, nil, 0
+	local hiddenLabels = setmetatable({}, { __mode = "k" })
+	local lastScan = 0
+
+	local function isProtectedMobileControl(inst)
+		local cur = inst
+		while cur do
+			local n = cur.Name:lower()
+			if n:find("mobile") or n:find("reload") or n:find("action") or n:find("button") or n:find("gunframe") then
+				return true
+			end
+			if cur:IsA("GuiButton") or cur:FindFirstChildWhichIsA("GuiButton", true) then
+				return true
+			end
+			cur = cur.Parent
+		end
+		return false
+	end
 
 	local function hideDefaultAmmo()
 		local pg = LocalPlayer:FindFirstChildOfClass("PlayerGui") or LocalPlayer:FindFirstChild("PlayerGui")
@@ -2211,26 +2252,34 @@ local WeaponHUD = (function()
 		local home = pg:FindFirstChild("Home")
 		local fade = home and home:FindFirstChild("fadeFrame")
 		local oldAmmo = fade and fade:FindFirstChild("Ammo")
-		if oldAmmo then
+		if oldAmmo and not isProtectedMobileControl(oldAmmo) then
 			oldAmmo.Visible = false
-			oldAmmo.Position = UDim2.fromScale(-10, -10)
 		end
-		if defBox and defBox.Parent then defBox.Visible = false; return end
 		local now = os.clock()
-		if now - lastScan < 0.3 then return end
+		if now - lastScan < 0.4 then return end
 		lastScan = now
 		for _, desc in ipairs(pg:GetDescendants()) do
-			if desc:IsA("TextLabel") then
+			if desc:IsA("TextLabel") and not desc:IsA("TextButton") then
 				local sg = desc:FindFirstAncestorOfClass("ScreenGui")
-				if sg and not sg.Name:match("^Crimson") then
+				if sg and not sg.Name:match("^Crimson") and not isProtectedMobileControl(desc) then
 					local txt = desc.Text or ""
 					if txt:match("^%s*%d+%s*/%s*%d+%s*$") or txt:match("^%s*%d+%s*/%s*[Ii][Nn][Ff]%s*$") then
-						defLbl, defBox, defGui = desc, desc.Parent, sg
-						if defBox and defBox:IsA("GuiObject") then defBox.Visible = false end
-						break
+						if desc.Visible then
+							desc.Visible = false
+							hiddenLabels[desc] = true
+						end
 					end
 				end
 			end
+		end
+	end
+
+	local function restoreDefaultAmmo()
+		for lbl in pairs(hiddenLabels) do
+			if lbl and lbl.Parent then
+				pcall(function() lbl.Visible = true end)
+			end
+			hiddenLabels[lbl] = nil
 		end
 	end
 
@@ -2245,7 +2294,7 @@ local WeaponHUD = (function()
 			Name = "AmmoHUD",
 			AnchorPoint = Vector2.new(1, 1),
 			Size = UDim2.fromOffset(156, 52),
-			Position = UDim2.new(1, -22, 1, -22),
+			Position = isMobileDevice() and UDim2.new(1, -22, 0.72, 0) or UDim2.new(1, -22, 1, -22),
 			BackgroundColor3 = Color3.fromRGB(0, 0, 0),
 			BackgroundTransparency = 0.45,
 			BorderSizePixel = 0,
@@ -2450,6 +2499,9 @@ local WeaponHUD = (function()
 			if Settings.AmmoHUD then
 				ensureAmmoHUD()
 				pcall(hideDefaultAmmo)
+				if ammoFrame then
+					ammoFrame.Position = isMobileDevice() and UDim2.new(1, -22, 0.72, 0) or UDim2.new(1, -22, 1, -22)
+				end
 				if tool and isGun(tool) and ammoFrame then
 					ammoCountLbl.Text = tostring(cur)
 					ammoCountLbl.TextColor3 = (cur <= 0) and Color3.fromRGB(255, 70, 70) or Color3.new(1, 1, 1)
@@ -2461,8 +2513,9 @@ local WeaponHUD = (function()
 				elseif ammoFrame then
 					ammoFrame.Visible = false
 				end
-			elseif ammoFrame then
-				ammoFrame.Visible = false
+			else
+				restoreDefaultAmmo()
+				if ammoFrame then ammoFrame.Visible = false end
 			end
 
 			if Settings.ReloadHUD then
@@ -2857,7 +2910,7 @@ local VisualExtras = (function()
 	local lastHitAt, lastFireAt = 0, 0
 	local prevHP = setmetatable({}, { __mode = "k" })
 	trackConn(UserInputService.InputBegan:Connect(function(input, gpe)
-		if not gpe and input.UserInputType == Enum.UserInputType.MouseButton1 then lastFireAt = os.clock() end
+		if not gpe and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then lastFireAt = os.clock() end
 	end))
 
 	local function placeLine(frame, p1, p2, thick)
@@ -2877,8 +2930,8 @@ local VisualExtras = (function()
 		local primary, secondary = getThemeColors()
 		local mousePos = getCrosshairPos()
 
-		crosshairRoot.Visible = Settings.CustomCrosshair == true
-        setcrosshairmouse(crosshairRoot.Visible)
+		crosshairRoot.Visible = (Settings.CustomCrosshair == true) and not isMobileDevice()
+		setcrosshairmouse(crosshairRoot.Visible)
 		if crosshairRoot.Visible then
 			local style = Settings.CrosshairStyle or "Cross"
 			local gap = (tonumber(Settings.CrosshairGap) or 5) + ((UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) or (now - lastFireAt) < 0.12) and 3 or 0)
