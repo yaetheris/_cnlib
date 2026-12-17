@@ -8,7 +8,7 @@ local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
 local Teams = game:GetService("Teams")
 local HttpService = game:GetService("HttpService")
-local ver = "8"
+local ver = "9"
 
 local LocalPlayer = api.player or Players.LocalPlayer
 local mousehidden = false
@@ -1810,7 +1810,7 @@ local SilentAim = (function()
 			end
 			local env = (typeof(getgenv) == "function" and getgenv()) or _G
 			env._NF_SilentTracerHandler = function(startPos, endPos)
-				if Settings.SilentAim and typeof(startPos) == "Vector3" then
+				if Settings.SilentAim and typeof(startPos) == "Vector3" and typeof(endPos) == "Vector3" then
 					local char, _, root = getCharacter()
 					local head = char and char:FindFirstChild("Head")
 					local ref = (head and head.Position) or (root and root.Position)
@@ -1826,12 +1826,11 @@ local SilentAim = (function()
 								and muzzle.Position or startPos
 							local aimPos = predictAimPosition(part) or part.Position
 							drawWhiteBulletOnce(newStart, aimPos)
-							hubwarn("tracer redirected to " .. part:GetFullName())
-							return aimPos, newStart
+							return newStart, aimPos
 						end
 					end
 				end
-				return endPos, startPos
+				return startPos, endPos
 			end
 			if not env._NF_GunTracersHookedV2 then
 				local orig = gt[fnKey]
@@ -1842,11 +1841,15 @@ local SilentAim = (function()
 					local args, argc = { ... }, select("#", ...)
 					if not (typeof(checkcaller) == "function" and checkcaller()) and env._NF_SilentTracerHandler then
 						if typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
-							local newEnd, newStart = env._NF_SilentTracerHandler(args[1], args[2])
-							args[1], args[2] = newStart, newEnd
+							local newStart, newEnd = env._NF_SilentTracerHandler(args[1], args[2])
+							if typeof(newStart) == "Vector3" and typeof(newEnd) == "Vector3" then
+								args[1], args[2] = newStart, newEnd
+							end
 						elseif typeof(args[2]) == "Vector3" and typeof(args[3]) == "Vector3" then
-							local newEnd, newStart = env._NF_SilentTracerHandler(args[2], args[3])
-							args[2], args[3] = newStart, newEnd
+							local newStart, newEnd = env._NF_SilentTracerHandler(args[2], args[3])
+							if typeof(newStart) == "Vector3" and typeof(newEnd) == "Vector3" then
+								args[2], args[3] = newStart, newEnd
+							end
 						end
 					end
 					return orig(table.unpack(args, 1, argc))
@@ -1860,11 +1863,9 @@ local SilentAim = (function()
 						gt[fnKey] = hooked
 					end
 				else
-					hubwarn("hookfunction unavailable, replacing gt[" .. fnKey .. "] directly")
 					gt[fnKey] = hooked
 				end
 				env._NF_GunTracersHookedV2 = true
-				hubwarn("hookTracers hooked " .. fnKey)
 			end
 			tracersHooked = true
 		end)
@@ -1970,8 +1971,7 @@ local SilentAim = (function()
 									inHook = false
 									if not okRw then
 										huberr("_NF_SilentShootHandlerV4 error: " .. tostring(rw))
-									elseif rw then
-										hubwarn("namecall redirected ShootEvent")
+									elseif type(rw) == "table" and next(rw) ~= nil then
 										return oldNamecall(self, rw, select(2, ...))
 									end
 								end
@@ -2038,8 +2038,7 @@ local SilentAim = (function()
 								end, ...)
 								if not okRw then
 									huberr("FireServer hook handler error: " .. tostring(rw))
-								elseif rw then
-									hubwarn("FireServer hook redirected shot")
+								elseif type(rw) == "table" and next(rw) ~= nil then
 									return origFS(self, rw, select(2, ...))
 								end
 							end
@@ -2167,16 +2166,16 @@ local SilentAim = (function()
 		end
 	end))
 
-	local actConn, deactConn = nil, nil
+	local actConn, deactConn, uneqConn, diedConn = nil, nil, nil, nil
+	local function clearShootingState()
+		shooting = false
+		table.clear(activeTouches)
+	end
+
 	local function bindTool(tool)
-		if actConn then
-			actConn:Disconnect()
-			actConn = nil
-		end
-		if deactConn then
-			deactConn:Disconnect()
-			deactConn = nil
-		end
+		if actConn then actConn:Disconnect(); actConn = nil end
+		if deactConn then deactConn:Disconnect(); deactConn = nil end
+		if uneqConn then uneqConn:Disconnect(); uneqConn = nil end
 		if tool and tool:IsA("Tool") and isGun(tool) then
 			hookTracers()
 			actConn = trackConn(tool.Activated:Connect(function()
@@ -2186,12 +2185,19 @@ local SilentAim = (function()
 			deactConn = trackConn(tool.Deactivated:Connect(function()
 				shooting = false
 			end))
+			uneqConn = trackConn(tool.Unequipped:Connect(clearShootingState))
 		end
 	end
 
 	local function watchChar(char)
+		clearShootingState()
+		if diedConn then diedConn:Disconnect(); diedConn = nil end
 		if not char then
 			return
+		end
+		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 3)
+		if hum then
+			diedConn = trackConn(hum.Died:Connect(clearShootingState))
 		end
 		local cur = char:FindFirstChildOfClass("Tool")
 		if cur then
@@ -2204,16 +2210,10 @@ local SilentAim = (function()
 		end))
 		trackConn(char.ChildRemoved:Connect(function(c)
 			if c:IsA("Tool") then
-				shooting = false
-				table.clear(activeTouches)
-				if actConn then
-					actConn:Disconnect()
-					actConn = nil
-				end
-				if deactConn then
-					deactConn:Disconnect()
-					deactConn = nil
-				end
+				clearShootingState()
+				if actConn then actConn:Disconnect(); actConn = nil end
+				if deactConn then deactConn:Disconnect(); deactConn = nil end
+				if uneqConn then uneqConn:Disconnect(); uneqConn = nil end
 			end
 		end))
 	end
