@@ -1,0 +1,10 @@
+{
+  "pt": {
+    "rejoin": "reconectar",
+    "server hop": "trocar de servidor"
+  },
+  "es": {
+    "rejoin": "reconectar",
+    "server hop": "cambiar de servidor"
+  }
+}
