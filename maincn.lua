@@ -1,5 +1,6 @@
 local g = getgenv and getgenv() or _G
-local ver = "5.1"
+local ver = "5.2"
+local ui = {}
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
 	pcall(function()
@@ -350,15 +351,15 @@ else
 	gui.Parent = coregui
 end
 
-local clicksound = create("Sound", {Name = "click", SoundId = "rbxassetid://119354387183704", Volume = 1}, gui)
-local exitsound = create("Sound", {Name = "exit", SoundId = "rbxassetid://12222170", Volume = 1}, gui)
-local slidesound = create("Sound", {Name = "slide", SoundId = "rbxassetid://131677038997771", Volume = 0.35}, gui)
+ui.clicksound = create("Sound", {Name = "click", SoundId = "rbxassetid://119354387183704", Volume = 1}, gui)
+ui.exitsound = create("Sound", {Name = "exit", SoundId = "rbxassetid://12222170", Volume = 1}, gui)
+ui.slidesound = create("Sound", {Name = "slide", SoundId = "rbxassetid://131677038997771", Volume = 0.35}, gui)
 
-local executesound = create("Sound", {Name = "execute", SoundId = "rbxassetid://12221944", Volume = 1}, gui)
+ui.executesound = create("Sound", {Name = "execute", SoundId = "rbxassetid://12221944", Volume = 1}, gui)
 
 local function playclick()
-	clicksound.TimePosition = 0
-	clicksound:Play()
+	ui.clicksound.TimePosition = 0
+	ui.clicksound:Play()
 end
 
 local function playslide(alpha)
@@ -367,9 +368,9 @@ local function playslide(alpha)
 		return
 	end
 	lastslide = clock
-	slidesound.PlaybackSpeed = 0.6 + alpha * 0.9
-	slidesound.TimePosition = 0
-	slidesound:Play()
+	ui.slidesound.PlaybackSpeed = 0.6 + alpha * 0.9
+	ui.slidesound.TimePosition = 0
+	ui.slidesound:Play()
 end
 
 local function hoverfade(button, normal, hover)
@@ -434,23 +435,23 @@ local function makelayer(name)
 	return create("Frame", {Name = name, Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Visible = false}, background)
 end
 
-local curllayer = makelayer("curl")
-local dotlayer = makelayer("dots")
-local firelayer = makelayer("fire")
-local holelayer = makelayer("hole")
-local auroralayer = makelayer("aurora")
-local vizlayer = makelayer("visualizer")
+ui.curllayer = makelayer("curl")
+ui.dotlayer = makelayer("dots")
+ui.firelayer = makelayer("fire")
+ui.holelayer = makelayer("hole")
+ui.auroralayer = makelayer("aurora")
+ui.vizlayer = makelayer("visualizer")
 
 local layers = {
-	["curl flow"] = curllayer,
-	dots = dotlayer,
-	fire = firelayer,
-	["black hole"] = holelayer,
-	aurora = auroralayer,
-	visualizer = vizlayer,
+	["curl flow"] = ui.curllayer,
+	dots = ui.dotlayer,
+	fire = ui.firelayer,
+	["black hole"] = ui.holelayer,
+	aurora = ui.auroralayer,
+	visualizer = ui.vizlayer,
 }
 
-local oldbackground = create("ImageLabel", {
+ui.oldbackground = create("ImageLabel", {
 	Name = "2015",
 	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
@@ -458,9 +459,9 @@ local oldbackground = create("ImageLabel", {
 	Image = "rbxassetid://17896375545",
 	Visible = false,
 }, background)
-layers["2015"] = oldbackground
+layers["2015"] = ui.oldbackground
 
-local imagebackground = create("ImageLabel", {
+ui.imagebackground = create("ImageLabel", {
 	Name = "image",
 	Size = UDim2.fromScale(1, 1),
 	BackgroundTransparency = 1,
@@ -470,7 +471,7 @@ local imagebackground = create("ImageLabel", {
 	Visible = false,
 }, background)
 
-local gradientbackground = create("Frame", {
+ui.gradientbackground = create("Frame", {
 	Name = "gradient",
 	Size = UDim2.fromScale(1, 1),
 	BackgroundColor3 = white,
@@ -484,7 +485,7 @@ local gradient = create("UIGradient", {
 		NumberSequenceKeypoint.new(0.6, 1),
 		NumberSequenceKeypoint.new(1, 0.55),
 	}),
-}, gradientbackground)
+}, ui.gradientbackground)
 
 for row = 1, rows do
 	for column = 1, columns do
@@ -666,14 +667,16 @@ local function makecategory(name, positiony, icon)
 
 	local progress = 0
 	local target = 0
-	local count = #name
-
+	
 	local function render()
-		local position = progress * (count + 3)
+		local word = ui.translate and ui.translate(name) or name
+		local position = progress * (utf8.len(word) + 3)
 		local parts = {}
-		for index = 1, count do
+		local index = 0
+		for _, code in utf8.codes(word) do
+			index = index + 1
 			local amount = math.clamp((position - (index - 1)) / 3, 0, 1)
-			parts[index] = '<font color="#' .. white:Lerp(primary, amount):ToHex() .. '">' .. name:sub(index, index) .. "</font>"
+			parts[index] = '<font color="#' .. white:Lerp(primary, amount):ToHex() .. '">' .. utf8.char(code) .. "</font>"
 		end
 		label.Text = table.concat(parts)
 	end
@@ -1164,8 +1167,8 @@ end
 
 primary = hsl(settings.hue, settings.saturation, settings.light)
 secondary = hsl(settings.hue2, settings.saturation2, settings.light2)
-imagebackground.Image = "rbxassetid://" .. settings.imageid
-imagebackground.ImageTransparency = 1 - settings.imageopacity
+ui.imagebackground.Image = "rbxassetid://" .. settings.imageid
+ui.imagebackground.ImageTransparency = 1 - settings.imageopacity
 
 if settings.fov ~= prevfov then
 	fovchanged = true
@@ -1226,19 +1229,19 @@ end))
 
 makeheader(playerscroll, "movement", 1)
 
-local walkslider = makeslider(playerscroll, "walk speed", 2, 0, 200, settings.walkspeed, 1, nil, function(value)
+ui.walkslider = makeslider(playerscroll, "walk speed", 2, 0, 200, settings.walkspeed, 1, nil, function(value)
 	remember("WalkSpeed")
 	settings.walkspeed = value
 	walkchanged = true
 end)
 
-local jumpslider = makeslider(playerscroll, "jump power", 3, 0, 300, settings.jumppower, 1, nil, function(value)
+ui.jumpslider = makeslider(playerscroll, "jump power", 3, 0, 300, settings.jumppower, 1, nil, function(value)
 	remember("JumpPower")
 	settings.jumppower = value
 	jumpchanged = true
 end)
 
-local hipslider = makeslider(playerscroll, "hip height", 4, 0, 30, settings.hipheight, 0.5, nil, function(value)
+ui.hipslider = makeslider(playerscroll, "hip height", 4, 0, 30, settings.hipheight, 0.5, nil, function(value)
 	remember("HipHeight")
 	settings.hipheight = value
 	hipchanged = true
@@ -1251,30 +1254,30 @@ table.insert(updaters, function()
 	end
 	if not walkchanged then
 		settings.walkspeed = current.WalkSpeed
-		walkslider.set(current.WalkSpeed)
+		ui.walkslider.set(current.WalkSpeed)
 	end
 	if not jumpchanged then
 		settings.jumppower = current.JumpPower
-		jumpslider.set(current.JumpPower)
+		ui.jumpslider.set(current.JumpPower)
 	end
 	if not hipchanged then
 		settings.hipheight = current.HipHeight
-		hipslider.set(current.HipHeight)
+		ui.hipslider.set(current.HipHeight)
 	end
 end)
 
-local nocliptoggle = maketoggle(playerscroll, "noclip", 5, settings.noclip, setnoclip)
+ui.nocliptoggle = maketoggle(playerscroll, "noclip", 5, settings.noclip, setnoclip)
 
-local infjumptoggle = maketoggle(playerscroll, "infinite jump", 6, settings.infjump, function(state)
+ui.infjumptoggle = maketoggle(playerscroll, "infinite jump", 6, settings.infjump, function(state)
 	settings.infjump = state
 end)
 
-local respawntoggle = maketoggle(playerscroll, "quick respawn", 6, settings.quickrespawn, function(state)
+ui.respawntoggle = maketoggle(playerscroll, "quick respawn", 6, settings.quickrespawn, function(state)
 	settings.quickrespawn = state
 end)
 
-local forcebutton = makebutton(playerscroll, "force reset", 6)
-forcebutton.MouseButton1Click:Connect(function()
+ui.forcebutton = makebutton(playerscroll, "force reset", 6)
+ui.forcebutton.MouseButton1Click:Connect(function()
 	playclick()
 	local current = humanoid()
 	if current then
@@ -1314,19 +1317,19 @@ end
 
 makeheader(playerscroll, "camera", 7)
 
-local fovslider = makeslider(playerscroll, "field of view", 8, 30, 120, settings.fov, 1, nil, function(value)
+ui.fovslider = makeslider(playerscroll, "field of view", 8, 30, 120, settings.fov, 1, nil, function(value)
 	settings.fov = value
 	fovchanged = true
 	savecfg(settings)
 end)
 
-local distanceslider = makeslider(playerscroll, "camera distance", 9, 1, 200, settings.cameradistance, 1, distanceformat, function(value)
+ui.distanceslider = makeslider(playerscroll, "camera distance", 9, 1, 200, settings.cameradistance, 1, distanceformat, function(value)
 	settings.cameradistance = value
 	setzoom(value)
 	savecfg(settings)
 end)
 
-local followtoggle = maketoggle(playerscroll, "camera follows head", 10, settings.followhead, function(state)
+ui.followtoggle = maketoggle(playerscroll, "camera follows head", 10, settings.followhead, function(state)
 	settings.followhead = state
 	savecfg(settings)
 	if not state then
@@ -1338,18 +1341,18 @@ local followtoggle = maketoggle(playerscroll, "camera follows head", 10, setting
 	end
 end)
 
-local resetbutton = makebutton(playerscroll, "reset camera", 11)
+ui.resetbutton = makebutton(playerscroll, "reset camera", 11)
 
-resetbutton.MouseButton1Click:Connect(function()
+ui.resetbutton.MouseButton1Click:Connect(function()
 	playclick()
 	fovchanged = false
 	settings.fov = 70
-	fovslider.set(70)
+	ui.fovslider.set(70)
 	settings.followhead = false
-	followtoggle.set(false)
+	ui.followtoggle.set(false)
 	local maximum = math.min(starterplayer.CameraMaxZoomDistance, 200)
 	settings.cameradistance = maximum
-	distanceslider.set(maximum)
+	ui.distanceslider.set(maximum)
 	pcall(function()
 		player.CameraMinZoomDistance = starterplayer.CameraMinZoomDistance
 		player.CameraMaxZoomDistance = starterplayer.CameraMaxZoomDistance
@@ -1394,7 +1397,7 @@ for index, name in ipairs(scriptnames) do
 	end)
 	button.MouseButton1Click:Connect(function()
 		if settings.theme == "2015" then
-			executesound:Play()
+			ui.executesound:Play()
 		else
 			playclick()
 		end
@@ -1566,51 +1569,51 @@ local function reveal(object, top)
 	end)
 end
 
-local keyheader = makeheader(settingsscroll, "keybinds", 1)
+ui.keyheader = makeheader(settingsscroll, "keybinds", 1)
 
-local keybutton = makebutton(settingsscroll, "toggle hub: " .. settings.togglekey, 2)
+ui.keybutton = makebutton(settingsscroll, "toggle hub: " .. settings.togglekey, 2)
 
-keybutton.MouseButton1Click:Connect(function()
+ui.keybutton.MouseButton1Click:Connect(function()
 	playclick()
 	listening = true
-	keybutton.Text = "toggle hub: press a key... (esc to cancel)"
+	ui.keybutton.Text = "toggle hub: press a key... (esc to cancel)"
 end)
 
 makeheader(settingsscroll, "preferences", 3)
 
-local primaryhue = makeslider(settingsscroll, "primary hue", 4, 0, 1, settings.hue, 0, percentformat, function(value)
+ui.primaryhue = makeslider(settingsscroll, "primary hue", 4, 0, 1, settings.hue, 0, percentformat, function(value)
 	settings.hue = value
 	applytheme()
 	savecfg(settings)
 end)
 
-local primarysaturation = makeslider(settingsscroll, "primary saturation", 5, 0, 1, settings.saturation, 0, percentformat, function(value)
+ui.primarysaturation = makeslider(settingsscroll, "primary saturation", 5, 0, 1, settings.saturation, 0, percentformat, function(value)
 	settings.saturation = value
 	applytheme()
 	savecfg(settings)
 end)
 
-local primarylight = makeslider(settingsscroll, "primary lightness", 6, 0, 1, settings.light, 0, percentformat, function(value)
+ui.primarylight = makeslider(settingsscroll, "primary lightness", 6, 0, 1, settings.light, 0, percentformat, function(value)
 	settings.light = value
 	applytheme()
 	savecfg(settings)
 end)
 
-local secondaryhue = makeslider(settingsscroll, "secondary hue", 7, 0, 1, settings.hue2, 0, percentformat, function(value)
+ui.secondaryhue = makeslider(settingsscroll, "secondary hue", 7, 0, 1, settings.hue2, 0, percentformat, function(value)
 	settings.secondaryedited = true
 	settings.hue2 = value
 	applytheme()
 	savecfg(settings)
 end)
 
-local secondarysaturation = makeslider(settingsscroll, "secondary saturation", 8, 0, 1, settings.saturation2, 0, percentformat, function(value)
+ui.secondarysaturation = makeslider(settingsscroll, "secondary saturation", 8, 0, 1, settings.saturation2, 0, percentformat, function(value)
 	settings.secondaryedited = true
 	settings.saturation2 = value
 	applytheme()
 	savecfg(settings)
 end)
 
-local secondarylight = makeslider(settingsscroll, "secondary lightness", 9, 0, 1, settings.light2, 0, percentformat, function(value)
+ui.secondarylight = makeslider(settingsscroll, "secondary lightness", 9, 0, 1, settings.light2, 0, percentformat, function(value)
 	settings.secondaryedited = true
 	settings.light2 = value
 	applytheme()
@@ -1621,21 +1624,21 @@ local rainbow = {}
 for step = 0, 6 do
 	table.insert(rainbow, ColorSequenceKeypoint.new(step / 6, Color3.fromHSV(step / 6, 1, 1)))
 end
-primaryhue.gradient.Color = ColorSequence.new(rainbow)
-secondaryhue.gradient.Color = ColorSequence.new(rainbow)
+ui.primaryhue.gradient.Color = ColorSequence.new(rainbow)
+ui.secondaryhue.gradient.Color = ColorSequence.new(rainbow)
 
-local autotoggle = maketoggle(settingsscroll, "auto change color", 10, settings.autocolor, function(state)
+ui.autotoggle = maketoggle(settingsscroll, "auto change color", 10, settings.autocolor, function(state)
 	settings.autocolor = state
 	savecfg(settings)
 end)
 
-local moderntoggle = maketoggle(settingsscroll, "modern design", 10, settings.modern, function(state)
+ui.moderntoggle = maketoggle(settingsscroll, "modern design", 10, settings.modern, function(state)
 	settings.modern = state
 	setcorners(state)
 	savecfg(settings)
 end)
 
-local trailtoggle = maketoggle(settingsscroll, "drag trail", 11, settings.dragtrail, function(state)
+ui.trailtoggle = maketoggle(settingsscroll, "drag trail", 11, settings.dragtrail, function(state)
 	settings.dragtrail = state
 	savecfg(settings)
 end)
@@ -1644,7 +1647,7 @@ local function updatebutton()
 	holder.Visible = ready and (mobile or not settings.hidebutton)
 end
 
-local hidetoggle = maketoggle(settingsscroll, "hide open button", 12, settings.hidebutton, function(state)
+ui.hidetoggle = maketoggle(settingsscroll, "hide open button", 12, settings.hidebutton, function(state)
 	settings.hidebutton = state
 	updatebutton()
 	savecfg(settings)
@@ -1658,9 +1661,9 @@ local function setgameplaypaused(state)
 	savecfg(settings)
 end
 
-local pausedtoggle = maketoggle(settingsscroll, "hide gameplay paused", 13, settings.gameplaypaused, setgameplaypaused)
+ui.pausedtoggle = maketoggle(settingsscroll, "hide gameplay paused", 13, settings.gameplaypaused, setgameplaypaused)
 
-local autoruntoggle = maketoggle(settingsscroll, "run after teleport", 13, settings.autorun, function(state)
+ui.autoruntoggle = maketoggle(settingsscroll, "execute after teleport", 13, settings.autorun, function(state)
 	settings.autorun = state
 	savecfg(settings)
 end)
@@ -1753,11 +1756,18 @@ local function refreshall()
 			refresh(object)
 		end
 	end
+	if primary then
+		for _, renderer in ipairs(renderers) do
+			renderer()
+		end
+	end
 end
 
-local translatetoggle
+ui.translate = translate
+
+ui.translatetoggle = nil
 if language then
-	translatetoggle = maketoggle(settingsscroll, "automatic translation", 13, settings.translate, function(state)
+	ui.translatetoggle = maketoggle(settingsscroll, "automatic translation", 13, settings.translate, function(state)
 		settings.translate = state
 		savecfg(settings)
 		refreshall()
@@ -1765,33 +1775,33 @@ if language then
 end
 
 if mobile then
-	keyheader.Visible = false
-	keybutton.Visible = false
+	ui.keyheader.Visible = false
+	ui.keybutton.Visible = false
 end
 
 makeheader(settingsscroll, "ui scaling", 14)
 
-local openscale
+ui.openscale = nil
 
-local mainsizeslider = makeslider(settingsscroll, "main size", 15, 0.5, 1.5, settings.mainscale, 0.05, multiplierformat, function(value)
+ui.mainsizeslider = makeslider(settingsscroll, "main size", 15, 0.5, 1.5, settings.mainscale, 0.05, multiplierformat, function(value)
 	settings.mainscale = value
 end)
-mainsizeslider.release = function()
+ui.mainsizeslider.release = function()
 	if hubopen then
 		scale.Scale = mainscale()
 	end
 	savecfg(settings)
 end
 
-local buttonsizeslider = makeslider(settingsscroll, "button size", 16, 0.6, 1.6, settings.buttonscale, 0.05, multiplierformat, function(value)
+ui.buttonsizeslider = makeslider(settingsscroll, "button size", 16, 0.6, 1.6, settings.buttonscale, 0.05, multiplierformat, function(value)
 	settings.buttonscale = value
-	if ready and openscale then
-		openscale.Scale = value
+	if ready and ui.openscale then
+		ui.openscale.Scale = value
 	end
 	savecfg(settings)
 end)
 
-hidetoggle.row.Visible = not mobile
+ui.hidetoggle.row.Visible = not mobile
 
 makeheader(settingsscroll, "theme", 17)
 
@@ -1887,7 +1897,7 @@ local function newcurlframe()
 		BorderSizePixel = 0,
 		BackgroundColor3 = primary,
 		Visible = false,
-	}, curllayer)
+	}, ui.curllayer)
 end
 
 local function setupcurl()
@@ -1966,7 +1976,7 @@ local function setupdots()
 				BackgroundColor3 = primary,
 				BackgroundTransparency = 1,
 				BorderSizePixel = 0,
-			}, dotlayer)
+			}, ui.dotlayer)
 			dotparticles[index] = {frame = frame, x = 0, y = 0, vx = 0, vy = 0, homex = 0, homey = 0}
 		end
 	end
@@ -2026,7 +2036,7 @@ local function setupfire()
 					TextSize = 16,
 					Text = "@",
 					Visible = false,
-				}, firelayer),
+				}, ui.firelayer),
 				active = false,
 				x = 0,
 				y = 0,
@@ -2143,7 +2153,7 @@ local function setuphole()
 				BackgroundTransparency = 0.1 + (radius - 34) / 118 * 0.55,
 				BorderSizePixel = 0,
 				ZIndex = 1,
-			}, holelayer)
+			}, ui.holelayer)
 			table.insert(diskpixels, {
 				frame = frame,
 				radius = radius,
@@ -2164,7 +2174,7 @@ local function setuphole()
 					BackgroundColor3 = black,
 					BorderSizePixel = 0,
 					ZIndex = 2,
-				}, holelayer)
+				}, ui.holelayer)
 			end
 		end
 		for index = 1, 56 do
@@ -2173,7 +2183,7 @@ local function setuphole()
 				Size = UDim2.fromOffset(4, 4),
 				BorderSizePixel = 0,
 				ZIndex = 4,
-			}, holelayer)
+			}, ui.holelayer)
 			table.insert(halopixels, {frame = frame, angle = index / 56 * math.pi * 2, phase = math.random() * 6.28})
 		end
 		for _ = 1, 70 do
@@ -2189,7 +2199,7 @@ local function setuphole()
 				BackgroundTransparency = 1,
 				BorderSizePixel = 0,
 				ZIndex = 1,
-			}, holelayer)
+			}, ui.holelayer)
 			table.insert(sparkles, {frame = frame, speed = 1 + math.random() * 2.5, phase = math.random() * 6.28})
 		end
 	end
@@ -2253,7 +2263,7 @@ local function setupaurora()
 		BackgroundColor3 = white,
 		BackgroundTransparency = 0.1,
 		BorderSizePixel = 0,
-	}, auroralayer)
+	}, ui.auroralayer)
 	aurorasky_gradient = create("UIGradient", {Rotation = 90}, aurorasky)
 	for _ = 1, 70 do
 		local size = math.random() < 0.85 and math.random(4, 7) or math.random(10, 16)
@@ -2264,7 +2274,7 @@ local function setupaurora()
 			BackgroundTransparency = 1,
 			Image = "rbxassetid://112882057182762",
 			ImageTransparency = 1,
-		}, auroralayer)
+		}, ui.auroralayer)
 		table.insert(aurorastars, {frame = frame, speed = 0.6 + math.random() * 1.8, phase = math.random() * 6.28})
 	end
 	local stripwidth = width // auroracolumns
@@ -2278,7 +2288,7 @@ local function setupaurora()
 				BackgroundColor3 = primary,
 				BackgroundTransparency = 1,
 				BorderSizePixel = 0,
-			}, auroralayer)
+			}, ui.auroralayer)
 			create("UIGradient", {
 				Rotation = 90,
 				Transparency = NumberSequence.new({
@@ -2394,7 +2404,7 @@ local function setupviz()
 			BackgroundColor3 = primary,
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-		}, vizlayer)
+		}, ui.vizlayer)
 		vizcore = create("Frame", {
 			Name = "core",
 			AnchorPoint = Vector2.new(0.5, 0.5),
@@ -2404,10 +2414,10 @@ local function setupviz()
 			BackgroundTransparency = 0.8,
 			BorderSizePixel = 0,
 			Visible = false,
-		}, vizlayer)
+		}, ui.vizlayer)
 		create("UICorner", {CornerRadius = UDim.new(1, 0)}, vizcore)
 		for index = 1, vizbars do
-			vizframes[index] = create("Frame", {Name = "band", BorderSizePixel = 0}, vizlayer)
+			vizframes[index] = create("Frame", {Name = "band", BorderSizePixel = 0}, ui.vizlayer)
 			vizvalues[index] = 0
 			vizbands[index] = 0
 		end
@@ -2614,9 +2624,9 @@ if mobile then
 end
 local stopmusic = fx.stopmusic
 local playmusic = fx.playmusic
-local themebutton = makebutton(settingsscroll, "theme: perlin", 18)
+ui.themebutton = makebutton(settingsscroll, "theme: perlin", 18)
 
-local dropdown = create("Frame", {
+ui.dropdown = create("Frame", {
 	Name = "themes",
 	Size = UDim2.new(1, 0, 0, #themenames * 30),
 	BackgroundColor3 = black,
@@ -2625,38 +2635,38 @@ local dropdown = create("Frame", {
 	Visible = false,
 	LayoutOrder = 19,
 }, settingsscroll)
-roundable(dropdown, 6)
+roundable(ui.dropdown, 6)
 
-local fpsslider = makeslider(settingsscroll, "fps", 20, 5, 60, settings.fps, 1, nil, function(value)
+ui.fpsslider = makeslider(settingsscroll, "fps", 20, 5, 60, settings.fps, 1, nil, function(value)
 	settings.fps = value
 	savecfg(settings)
 end)
 
-local imagebox
-imagebox = makebox(settingsscroll, "image (decal id)", 21, settings.imageid, "paste a decal id", function(text)
+ui.imagebox = nil
+ui.imagebox = makebox(settingsscroll, "image (decal id)", 21, settings.imageid, "paste a decal id", function(text)
 	local id = text:match("%d+")
 	if id then
 		settings.imageid = id
-		imagebackground.Image = "rbxassetid://" .. id
+		ui.imagebackground.Image = "rbxassetid://" .. id
 		savecfg(settings)
 	end
 end)
-local imagerow = imagebox.row
+ui.imagerow = ui.imagebox.row
 
-local opacityslider = makeslider(settingsscroll, "image opacity", 22, 0, 1, settings.imageopacity, 0, percentformat, function(value)
+ui.opacityslider = makeslider(settingsscroll, "image opacity", 22, 0, 1, settings.imageopacity, 0, percentformat, function(value)
 	settings.imageopacity = value
-	imagebackground.ImageTransparency = 1 - value
+	ui.imagebackground.ImageTransparency = 1 - value
 	savecfg(settings)
 end)
-opacityslider.row.Visible = false
+ui.opacityslider.row.Visible = false
 
-local firesizeslider = makeslider(settingsscroll, "fire size", 23, 0.5, 3, settings.firesize, 0.1, multiplierformat, function(value)
+ui.firesizeslider = makeslider(settingsscroll, "fire size", 23, 0.5, 3, settings.firesize, 0.1, multiplierformat, function(value)
 	settings.firesize = value
 	savecfg(settings)
 end)
-firesizeslider.row.Visible = false
+ui.firesizeslider.row.Visible = false
 
-local vizidbox = makebox(settingsscroll, "audio id (empty or 0 = stop)", 24, settings.vizid, "paste an audio id", function(text)
+ui.vizidbox = makebox(settingsscroll, "audio id (empty or 0 = stop)", 24, settings.vizid, "paste an audio id", function(text)
 	settings.vizid = text:match("%d+") or ""
 	if settings.theme == "visualizer" then
 		playmusic()
@@ -2664,47 +2674,47 @@ local vizidbox = makebox(settingsscroll, "audio id (empty or 0 = stop)", 24, set
 	savecfg(settings)
 end)
 
-local vizvolumeslider = makeslider(settingsscroll, "music volume", 25, 0, 2, settings.vizvolume, 0.05, multiplierformat, function(value)
+ui.vizvolumeslider = makeslider(settingsscroll, "music volume", 25, 0, 2, settings.vizvolume, 0.05, multiplierformat, function(value)
 	settings.vizvolume = value
 	fx.applyaudio()
 	savecfg(settings)
 end)
-vizvolumeslider.row.Visible = false
+ui.vizvolumeslider.row.Visible = false
 
-local vizpitchslider = makeslider(settingsscroll, "music pitch", 26, 0.5, 2, settings.vizpitch, 0.05, multiplierformat, function(value)
+ui.vizpitchslider = makeslider(settingsscroll, "music pitch", 26, 0.5, 2, settings.vizpitch, 0.05, multiplierformat, function(value)
 	settings.vizpitch = value
 	fx.applyaudio()
 	savecfg(settings)
 end)
-vizpitchslider.row.Visible = false
+ui.vizpitchslider.row.Visible = false
 
-local vizmodebutton = makebutton(settingsscroll, "visualizer mode: " .. settings.vizmode, 27)
-vizmodebutton.Visible = false
+ui.vizmodebutton = makebutton(settingsscroll, "visualizer mode: " .. settings.vizmode, 27)
+ui.vizmodebutton.Visible = false
 
-vizmodebutton.MouseButton1Click:Connect(function()
+ui.vizmodebutton.MouseButton1Click:Connect(function()
 	playclick()
 	local current = table.find(vizmodes, settings.vizmode) or 1
 	settings.vizmode = vizmodes[current % #vizmodes + 1]
-	vizmodebutton.Text = "visualizer mode: " .. settings.vizmode
+	ui.vizmodebutton.Text = "visualizer mode: " .. settings.vizmode
 	savecfg(settings)
 end)
 
-local vizsensslider = makeslider(settingsscroll, "sensitivity", 28, 0.3, 3, settings.vizsensitivity, 0.05, multiplierformat, function(value)
+ui.vizsensslider = makeslider(settingsscroll, "sensitivity", 28, 0.3, 3, settings.vizsensitivity, 0.05, multiplierformat, function(value)
 	settings.vizsensitivity = value
 	savecfg(settings)
 end)
-vizsensslider.row.Visible = false
+ui.vizsensslider.row.Visible = false
 
-local vizsmoothslider = makeslider(settingsscroll, "smoothness", 29, 0.1, 0.95, settings.vizsmooth, 0.05, percentformat, function(value)
+ui.vizsmoothslider = makeslider(settingsscroll, "smoothness", 29, 0.1, 0.95, settings.vizsmooth, 0.05, percentformat, function(value)
 	settings.vizsmooth = value
 	savecfg(settings)
 end)
-vizsmoothslider.row.Visible = false
+ui.vizsmoothslider.row.Visible = false
 
-local vizrows = {vizidbox.row, vizvolumeslider.row, vizpitchslider.row, vizmodebutton, vizsensslider.row, vizsmoothslider.row}
+ui.vizrows = {ui.vizidbox.row, ui.vizvolumeslider.row, ui.vizpitchslider.row, ui.vizmodebutton, ui.vizsensslider.row, ui.vizsmoothslider.row}
 
 makeheader(settingsscroll, "reset", 40)
-local resetallbutton = makebutton(settingsscroll, "reset all settings", 41)
+ui.resetallbutton = makebutton(settingsscroll, "reset all settings", 41)
 
 local function settheme(name)
 	settings.theme = name
@@ -2714,21 +2724,21 @@ local function settheme(name)
 	for layername, layer in pairs(layers) do
 		layer.Visible = layername == name
 	end
-	imagebackground.Visible = name == "custom"
-	gradientbackground.Visible = name == "gradient"
-	imagerow.Visible = name == "custom"
-	opacityslider.row.Visible = name == "custom"
-	firesizeslider.row.Visible = name == "fire"
-	for _, row in ipairs(vizrows) do
+	ui.imagebackground.Visible = name == "custom"
+	ui.gradientbackground.Visible = name == "gradient"
+	ui.imagerow.Visible = name == "custom"
+	ui.opacityslider.row.Visible = name == "custom"
+	ui.firesizeslider.row.Visible = name == "fire"
+	for _, row in ipairs(ui.vizrows) do
 		row.Visible = name == "visualizer"
 	end
-	fpsslider.row.Visible = themesteps[name] ~= nil
-	themebutton.Text = "theme: " .. name
+	ui.fpsslider.row.Visible = themesteps[name] ~= nil
+	ui.themebutton.Text = "theme: " .. name
 	setcorners(settings.modern)
 	local retro = name == "2015"
 	title.Text = '<font color="#8c8c8c" size="12">CS</font>  ' .. (retro and "EPIK HUB!1" or "crimson lib")
-	clicksound.SoundId = retro and "rbxassetid://12221976" or "rbxassetid://119354387183704"
-	slidesound.SoundId = retro and "rbxassetid://12222170" or "rbxassetid://131677038997771"
+	ui.clicksound.SoundId = retro and "rbxassetid://12221976" or "rbxassetid://119354387183704"
+	ui.slidesound.SoundId = retro and "rbxassetid://12222170" or "rbxassetid://131677038997771"
 	for _, cell in ipairs(cells) do
 		cell.label.TextColor3 = primary
 		cell.label.TextTransparency = 1
@@ -2766,7 +2776,7 @@ for index, name in ipairs(themenames) do
 		TextColor3 = white,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		Text = name,
-	}, dropdown)
+	}, ui.dropdown)
 	create("UIPadding", {PaddingLeft = UDim.new(0, 12)}, option)
 
 	option.MouseEnter:Connect(function()
@@ -2780,22 +2790,22 @@ for index, name in ipairs(themenames) do
 	option.MouseButton1Click:Connect(function()
 		playclick()
 		settheme(name)
-		dropdown.Visible = false
-		local last = themebutton
-		for _, row in ipairs({fpsslider.row, imagebox.row, opacityslider.row, firesizeslider.row, unpack(vizrows)}) do
+		ui.dropdown.Visible = false
+		local last = ui.themebutton
+		for _, row in ipairs({ui.fpsslider.row, ui.imagebox.row, ui.opacityslider.row, ui.firesizeslider.row, unpack(ui.vizrows)}) do
 			if row.Visible and row.LayoutOrder > last.LayoutOrder then
 				last = row
 			end
 		end
-		reveal(last, themebutton)
+		reveal(last, ui.themebutton)
 	end)
 end
 
-themebutton.MouseButton1Click:Connect(function()
+ui.themebutton.MouseButton1Click:Connect(function()
 	playclick()
-	dropdown.Visible = not dropdown.Visible
-	if dropdown.Visible then
-		reveal(dropdown, themebutton)
+	ui.dropdown.Visible = not ui.dropdown.Visible
+	if ui.dropdown.Visible then
+		reveal(ui.dropdown, ui.themebutton)
 	end
 end)
 
@@ -2807,7 +2817,7 @@ holder = create("Frame", {
 	BackgroundTransparency = 1,
 	Visible = false,
 }, gui)
-openscale = create("UIScale", {Scale = 0}, holder)
+ui.openscale = create("UIScale", {Scale = 0}, holder)
 
 local openbutton = create("TextButton", {
 	Name = "button",
@@ -2926,79 +2936,79 @@ local function resetall()
 	setnoclip(false)
 	setgameplaypaused(false)
 
-	nocliptoggle.set(false)
-	infjumptoggle.set(false)
-	fovslider.set(defaults.fov)
-	distanceslider.set(defaults.cameradistance)
-	followtoggle.set(false)
+	ui.nocliptoggle.set(false)
+	ui.infjumptoggle.set(false)
+	ui.fovslider.set(defaults.fov)
+	ui.distanceslider.set(defaults.cameradistance)
+	ui.followtoggle.set(false)
 
-	keybutton.Text = "toggle hub: " .. settings.togglekey
-	primaryhue.set(settings.hue)
-	primarysaturation.set(settings.saturation)
-	primarylight.set(settings.light)
-	autotoggle.set(false)
-	trailtoggle.set(false)
-	moderntoggle.set(false)
-	hidetoggle.set(false)
-	respawntoggle.set(false)
-	autoruntoggle.set(true)
-	if translatetoggle then
-		translatetoggle.set(true)
+	ui.keybutton.Text = "toggle hub: " .. settings.togglekey
+	ui.primaryhue.set(settings.hue)
+	ui.primarysaturation.set(settings.saturation)
+	ui.primarylight.set(settings.light)
+	ui.autotoggle.set(false)
+	ui.trailtoggle.set(false)
+	ui.moderntoggle.set(false)
+	ui.hidetoggle.set(false)
+	ui.respawntoggle.set(false)
+	ui.autoruntoggle.set(true)
+	if ui.translatetoggle then
+		ui.translatetoggle.set(true)
 		refreshall()
 	end
 	placebutton()
-	pausedtoggle.set(false)
-	mainsizeslider.set(settings.mainscale)
-	buttonsizeslider.set(settings.buttonscale)
-	fpsslider.set(settings.fps)
-	imagebox.box.Text = settings.imageid
-	imagebackground.Image = "rbxassetid://" .. settings.imageid
-	opacityslider.set(settings.imageopacity)
-	imagebackground.ImageTransparency = 1 - settings.imageopacity
-	firesizeslider.set(settings.firesize)
-	vizidbox.box.Text = settings.vizid
-	vizvolumeslider.set(settings.vizvolume)
-	vizpitchslider.set(settings.vizpitch)
-	vizmodebutton.Text = "visualizer mode: " .. settings.vizmode
-	vizsensslider.set(settings.vizsensitivity)
-	vizsmoothslider.set(settings.vizsmooth)
+	ui.pausedtoggle.set(false)
+	ui.mainsizeslider.set(settings.mainscale)
+	ui.buttonsizeslider.set(settings.buttonscale)
+	ui.fpsslider.set(settings.fps)
+	ui.imagebox.box.Text = settings.imageid
+	ui.imagebackground.Image = "rbxassetid://" .. settings.imageid
+	ui.opacityslider.set(settings.imageopacity)
+	ui.imagebackground.ImageTransparency = 1 - settings.imageopacity
+	ui.firesizeslider.set(settings.firesize)
+	ui.vizidbox.box.Text = settings.vizid
+	ui.vizvolumeslider.set(settings.vizvolume)
+	ui.vizpitchslider.set(settings.vizpitch)
+	ui.vizmodebutton.Text = "visualizer mode: " .. settings.vizmode
+	ui.vizsensslider.set(settings.vizsensitivity)
+	ui.vizsmoothslider.set(settings.vizsmooth)
 	fx.applyaudio()
 
 	if hubopen then
 		scale.Scale = mainscale()
 	end
 	if ready then
-		openscale.Scale = settings.buttonscale
+		ui.openscale.Scale = settings.buttonscale
 	end
 	updatebutton()
-	dropdown.Visible = false
+	ui.dropdown.Visible = false
 	settheme(settings.theme)
-	secondaryhue.set(settings.hue2)
-	secondarysaturation.set(settings.saturation2)
-	secondarylight.set(settings.light2)
+	ui.secondaryhue.set(settings.hue2)
+	ui.secondarysaturation.set(settings.saturation2)
+	ui.secondarylight.set(settings.light2)
 	savecfg(settings)
 end
 
 local resettoken = 0
 local confirming = false
-resetallbutton.MouseButton1Click:Connect(function()
+ui.resetallbutton.MouseButton1Click:Connect(function()
 	playclick()
 	if not confirming then
 		confirming = true
 		resettoken = resettoken + 1
 		local mine = resettoken
-		resetallbutton.Text = "click again to confirm"
+		ui.resetallbutton.Text = "click again to confirm"
 		task.delay(3, function()
 			if resettoken == mine then
 				confirming = false
-				resetallbutton.Text = "reset all settings"
+				ui.resetallbutton.Text = "reset all settings"
 			end
 		end)
 		return
 	end
 	resettoken = resettoken + 1
 	confirming = false
-	resetallbutton.Text = "reset all settings"
+	ui.resetallbutton.Text = "reset all settings"
 	resetall()
 end)
 
@@ -3015,9 +3025,9 @@ local function unload()
 	if delfile and isfile and isfile(srcfile) then
 		pcall(delfile, srcfile)
 	end
-	exitsound.Parent = soundservice
-	exitsound:Play()
-	debris:AddItem(exitsound, 8)
+	ui.exitsound.Parent = soundservice
+	ui.exitsound:Play()
+	debris:AddItem(ui.exitsound, 8)
 	for index, letter in ipairs(orbit) do
 		local angle = orbitangles[index]
 		local distance = orbitradius + 220 + math.random(0, 140)
@@ -3030,7 +3040,7 @@ local function unload()
 		tweenservice:Create(scale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Scale = 0}):Play()
 	end
 	task.wait(0.5)
-	tweenservice:Create(openscale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Scale = 0}):Play()
+	tweenservice:Create(ui.openscale, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.In), {Scale = 0}):Play()
 	task.wait(0.7)
 	for _, connection in ipairs(connections) do
 		connection:Disconnect()
@@ -3042,19 +3052,19 @@ local function unload()
 	end)
 end
 
-local buttoninput
-local buttonstart
-local buttonorigin
-local buttonmoved = false
+ui.buttoninput = nil
+ui.buttonstart = nil
+ui.buttonorigin = nil
+ui.buttonmoved = false
 
 openbutton.InputBegan:Connect(function(input)
 	if not ispress(input) or leaving then
 		return
 	end
-	buttoninput = input
-	buttonstart = input.Position
-	buttonorigin = holder.AbsolutePosition + holder.AbsoluteSize / 2 - gui.AbsolutePosition
-	buttonmoved = false
+	ui.buttoninput = input
+	ui.buttonstart = input.Position
+	ui.buttonorigin = holder.AbsolutePosition + holder.AbsoluteSize / 2 - gui.AbsolutePosition
+	ui.buttonmoved = false
 end)
 
 table.insert(connections, userinput.InputBegan:Connect(function(input, processed)
@@ -3065,7 +3075,7 @@ table.insert(connections, userinput.InputBegan:Connect(function(input, processed
 				settings.togglekey = input.KeyCode.Name
 				savecfg(settings)
 			end
-			keybutton.Text = "toggle hub: " .. settings.togglekey
+			ui.keybutton.Text = "toggle hub: " .. settings.togglekey
 		end
 		return
 	end
@@ -3082,13 +3092,13 @@ table.insert(connections, userinput.InputChanged:Connect(function(input)
 	if input.UserInputType ~= Enum.UserInputType.MouseMovement and input.UserInputType ~= Enum.UserInputType.Touch then
 		return
 	end
-	if buttoninput and (input == buttoninput or input.UserInputType == Enum.UserInputType.MouseMovement) then
-		local delta = input.Position - buttonstart
-		if buttonmoved or delta.Magnitude > 8 then
-			buttonmoved = true
+	if ui.buttoninput and (input == ui.buttoninput or input.UserInputType == Enum.UserInputType.MouseMovement) then
+		local delta = input.Position - ui.buttonstart
+		if ui.buttonmoved or delta.Magnitude > 8 then
+			ui.buttonmoved = true
 			local view = gui.AbsoluteSize
-			settings.buttonx = math.clamp((buttonorigin.X + delta.X) / view.X, 0.04, 0.96)
-			settings.buttony = math.clamp((buttonorigin.Y + delta.Y) / view.Y, 0.06, 0.94)
+			settings.buttonx = math.clamp((ui.buttonorigin.X + delta.X) / view.X, 0.04, 0.96)
+			settings.buttony = math.clamp((ui.buttonorigin.Y + delta.Y) / view.Y, 0.06, 0.94)
 			placebutton()
 		end
 	end
@@ -3123,9 +3133,9 @@ table.insert(connections, userinput.InputEnded:Connect(function(input)
 			activerelease = nil
 		end
 	end
-	if buttoninput and (input == buttoninput or input.UserInputType == Enum.UserInputType.MouseButton1) then
-		buttoninput = nil
-		if buttonmoved then
+	if ui.buttoninput and (input == ui.buttoninput or input.UserInputType == Enum.UserInputType.MouseButton1) then
+		ui.buttoninput = nil
+		if ui.buttonmoved then
 			savecfg(settings)
 		else
 			playclick()
@@ -3181,9 +3191,9 @@ applytheme = function()
 		settings.hue2 = settings.hue
 		settings.saturation2 = settings.saturation
 		settings.light2 = settings.light * 0.4
-		secondaryhue.set(settings.hue2)
-		secondarysaturation.set(settings.saturation2)
-		secondarylight.set(settings.light2)
+		ui.secondaryhue.set(settings.hue2)
+		ui.secondarysaturation.set(settings.saturation2)
+		ui.secondarylight.set(settings.light2)
 	end
 	primary = hsl(settings.hue, settings.saturation, settings.light)
 	secondary = hsl(settings.hue2, settings.saturation2, settings.light2)
@@ -3198,32 +3208,32 @@ applytheme = function()
 	for _, renderer in ipairs(renderers) do
 		renderer()
 	end
-	primarylight.gradient.Color = ColorSequence.new({
+	ui.primarylight.gradient.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, black),
 		ColorSequenceKeypoint.new(0.5, hsl(settings.hue, settings.saturation, 0.5)),
 		ColorSequenceKeypoint.new(1, white),
 	})
-	primarysaturation.gradient.Color = ColorSequence.new(white, hsl(settings.hue, 1, 0.5))
-	secondarylight.gradient.Color = ColorSequence.new({
+	ui.primarysaturation.gradient.Color = ColorSequence.new(white, hsl(settings.hue, 1, 0.5))
+	ui.secondarylight.gradient.Color = ColorSequence.new({
 		ColorSequenceKeypoint.new(0, black),
 		ColorSequenceKeypoint.new(0.5, hsl(settings.hue2, settings.saturation2, 0.5)),
 		ColorSequenceKeypoint.new(1, white),
 	})
-	secondarysaturation.gradient.Color = ColorSequence.new(white, hsl(settings.hue2, 1, 0.5))
+	ui.secondarysaturation.gradient.Color = ColorSequence.new(white, hsl(settings.hue2, 1, 0.5))
 	gradient.Color = ColorSequence.new(primary:Lerp(black, 0.3))
 	if grid.Visible then
 		for _, cell in ipairs(cells) do
 			cell.label.TextColor3 = primary
 		end
 	end
-	if curllayer.Visible then
+	if ui.curllayer.Visible then
 		for _, particle in ipairs(fx.curlparticles) do
 			particle.frame.BackgroundColor3 = primary
 			particle.twinx.BackgroundColor3 = primary
 			particle.twiny.BackgroundColor3 = primary
 		end
 	end
-	if dotlayer.Visible then
+	if ui.dotlayer.Visible then
 		for _, particle in ipairs(fx.dotparticles) do
 			particle.frame.BackgroundColor3 = primary
 		end
@@ -3249,7 +3259,7 @@ table.insert(connections, runservice.Heartbeat:Connect(function(delta)
 		if autotimer >= 1 / 30 then
 			settings.hue = (settings.hue + autotimer * 0.08) % 1
 			autotimer = 0
-			primaryhue.set(settings.hue)
+			ui.primaryhue.set(settings.hue)
 			applytheme()
 		end
 	end
@@ -3497,7 +3507,7 @@ task.spawn(function()
 
 	ready = true
 	updatebutton()
-	tweenservice:Create(openscale, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = settings.buttonscale}):Play()
+	tweenservice:Create(ui.openscale, TweenInfo.new(0.4, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Scale = settings.buttonscale}):Play()
 
 	loglabel.Text = "[hub] " .. translate("loaded successfully")
 	if not mobile then
