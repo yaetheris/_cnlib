@@ -8,9 +8,9 @@ local Workspace = game:GetService("Workspace")
 local TweenService = game:GetService("TweenService")
 local Teams = game:GetService("Teams")
 local HttpService = game:GetService("HttpService")
-local ver = "9"
+local ver = "10"
 
-local LocalPlayer = api.player or Players.LocalPlayer
+local LocalPlayer = (type(api) == "table" and api.player) or Players.LocalPlayer
 local mousehidden = false
 
 local function hubwarn(msg)
@@ -39,32 +39,33 @@ local function mk(cls, props, parent)
 	return inst
 end
 
-local create = safefn(api.create, function(cls, props, parent)
+local create = safefn(type(api) == "table" and api.create, function(cls, props, parent)
 	return mk(cls, props, parent)
 end)
-local paint = safefn(api.paint, function() end)
-local roundable = safefn(api.roundable, function(inst, rad)
+local paint = safefn(type(api) == "table" and api.paint, function() end)
+local roundable = safefn(type(api) == "table" and api.roundable, function(inst, rad)
 	if inst then
 		mk("UICorner", { CornerRadius = UDim.new(0, rad or 8) }, inst)
 	end
 end)
-local accent = safefn(api.accent, function() end)
-local tweenservice = (type(api.tween) == "table" and api.tween) or TweenService
+local accent = safefn(type(api) == "table" and api.accent, function() end)
+local tweenservice = (type(api) == "table" and type(api.tween) == "table" and api.tween) or TweenService
 
 local function trackConn(conn)
-	if conn and api.connections then
+	if conn and type(api) == "table" and api.connections then
 		table.insert(api.connections, conn)
 	end
 	return conn
 end
 
 local function isMobileDevice()
+	local cam = Workspace.CurrentCamera
 	return (UserInputService.TouchEnabled and not UserInputService.MouseEnabled)
-		or (UserInputService.TouchEnabled and workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize.X < 900 and not UserInputService.KeyboardEnabled)
+		or (UserInputService.TouchEnabled and cam and cam.ViewportSize.X < 900 and not UserInputService.KeyboardEnabled)
 end
 
 local function getThemeColors()
-	if type(api.getcolors) == "function" then
+	if type(api) == "table" and type(api.getcolors) == "function" then
 		local ok, p, s = pcall(api.getcolors)
 		if ok then
 			return p or Color3.fromRGB(220, 45, 75), s or Color3.fromRGB(140, 25, 45)
@@ -358,7 +359,7 @@ local function teleportToGiver(target)
 	root.CFrame = giver.CFrame + offset
 	local bv = mk("BodyVelocity", { MaxForce = Vector3.new(1e6, 1e6, 1e6), Velocity = -offset.Unit * 50 }, root)
 	task.wait(0.2)
-	bv:Destroy()
+	if bv.Parent then bv:Destroy() end
 	root.CFrame = savedCF
 	pcall(function() hum:ChangeState(Enum.HumanoidStateType.GettingUp) end)
 end
@@ -407,20 +408,13 @@ trackConn(RunService.Heartbeat:Connect(function()
 	if not Settings.AutoRun then return end
 	local char, hum = getCharacter()
 	if not char or not hum or hum.Health <= 0 then return end
-
 	if isPlayerCrouching(char, hum) then
-		if hum.WalkSpeed > 16 then
-			hum.WalkSpeed = 16
-		end
+		if hum.WalkSpeed > 16 then hum.WalkSpeed = 16 end
 	else
 		if hum.MoveDirection.Magnitude > 0.05 or SprintState.ShiftHeld then
-			if hum.WalkSpeed < 24 then
-				hum.WalkSpeed = 24
-			end
+			if hum.WalkSpeed < 24 then hum.WalkSpeed = 24 end
 		else
-			if hum.WalkSpeed == 24 then
-				hum.WalkSpeed = 16
-			end
+			if hum.WalkSpeed == 24 then hum.WalkSpeed = 16 end
 		end
 	end
 end))
@@ -429,19 +423,19 @@ trackConn(LocalPlayer.CharacterAdded:Connect(function(char)
 	CrouchState.Crouching = false
 	task.wait(0.1)
 	local activeAntiJump = char:FindFirstChild("AntiJump")
-	if activeAntiJump then activeAntiJump.Disabled = true end
-	char.ChildAdded:Connect(function(child)
+	if activeAntiJump then pcall(function() activeAntiJump.Disabled = true end) end
+	trackConn(char.ChildAdded:Connect(function(child)
 		if child.Name == "AntiJump" and (child:IsA("Script") or child:IsA("LocalScript")) then
-			child.Disabled = true
+			pcall(function() child.Disabled = true end)
 		end
-	end)
+	end))
 end))
 
 local function removeESP(player)
 	local obj = ESPObjects[player]
 	if not obj then return end
-	if obj.Highlight then obj.Highlight:Destroy() end
-	if obj.Billboard then obj.Billboard:Destroy() end
+	if obj.Highlight then pcall(function() obj.Highlight:Destroy() end) end
+	if obj.Billboard then pcall(function() obj.Billboard:Destroy() end) end
 	ESPObjects[player] = nil
 end
 
@@ -553,7 +547,7 @@ trackConn(UserInputService.InputBegan:Connect(function(input, gpe)
 		return
 	end
 	if gpe or not _tpKeyHeld then return end
-	local isClick = input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch
+	local isClick = input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch
 	if not isClick or (os.clock() - _lastTeleportTime) < 0.3 then return end
 	local cam = Workspace.CurrentCamera
 	local _, _, myRoot = getCharacter()
@@ -587,8 +581,9 @@ local DamageNumbers = (function()
 	local state = { Enabled = false, LastHP = {}, PlayerConns = {} }
 	local function spawnNumber(pos, amount)
 		local primary = getThemeColors()
-		local anchor = mk("Part", { Name = "NF_DamageAnchor", Size = Vector3.new(0.1, 0.1, 0.1), Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, Anchored = true, Massless = true, CFrame = CFrame.new(pos) }, Workspace.CurrentCamera)
-		local bb = mk("BillboardGui", { Name = "NF_DamageNumber", Size = UDim2.fromOffset(120, 50), AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 300, Adornee = anchor }, Workspace.CurrentCamera)
+		local parent = Workspace.CurrentCamera or Workspace
+		local anchor = mk("Part", { Name = "NF_DamageAnchor", Size = Vector3.new(0.1, 0.1, 0.1), Transparency = 1, CanCollide = false, CanQuery = false, CanTouch = false, Anchored = true, Massless = true, CFrame = CFrame.new(pos) }, parent)
+		local bb = mk("BillboardGui", { Name = "NF_DamageNumber", Size = UDim2.fromOffset(120, 50), AlwaysOnTop = true, LightInfluence = 0, MaxDistance = 300, Adornee = anchor }, parent)
 		local label = mk("TextLabel", { BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Font = Enum.Font.GothamBold, TextScaled = true, TextColor3 = primary, TextStrokeTransparency = 0, TextStrokeColor3 = Color3.new(0, 0, 0), Text = "-" .. tostring(amount) }, bb)
 		task.spawn(function()
 			local t0 = os.clock()
@@ -846,7 +841,7 @@ local TaseBypass = (function()
 	end
 
 	local function enableBackpack()
-		if LocalPlayer:GetAttribute("BackpackEnabled") ~= true then LocalPlayer:SetAttribute("BackpackEnabled", true) end
+		if LocalPlayer:GetAttribute("BackpackEnabled") ~= true then pcall(function() LocalPlayer:SetAttribute("BackpackEnabled", true) end) end
 	end
 
 	local function setupCharacter(character)
@@ -872,7 +867,7 @@ local TaseBypass = (function()
 			humanoid.JumpHeight = lastJump
 		end
 		for _, track in ipairs(humanoid:GetPlayingAnimationTracks()) do
-			if track.Animation and TASE_ANIMS[track.Animation.AnimationId] then track:Stop(0) end
+			if track.Animation and TASE_ANIMS[track.Animation.AnimationId] then pcall(function() track:Stop(0) end) end
 		end
 		enableBackpack()
 	end
@@ -916,7 +911,7 @@ local FEInvisible = (function()
 		if root and state.DownOffset then root.CFrame = root.CFrame * state.DownOffset:Inverse() end
 		state.Shifted = false
 		state.DownOffset = nil
-		if state.AnimTrack then state.AnimTrack:AdjustWeight(0.001) end
+		if state.AnimTrack then pcall(function() state.AnimTrack:AdjustWeight(0.001) end) end
 	end
 	local function shiftRigDown()
 		if not state.Enabled or state.Shifted or not isAlive() then return end
@@ -928,7 +923,7 @@ local FEInvisible = (function()
 		state.DownOffset = downOffset
 		state.Shifted = true
 		root.CFrame = root.CFrame * downOffset
-		if state.AnimTrack then state.AnimTrack:AdjustWeight(100) end
+		if state.AnimTrack then pcall(function() state.AnimTrack:AdjustWeight(100) end) end
 	end
 	local function cleanup()
 		restoreRigUp()
@@ -954,19 +949,22 @@ local FEInvisible = (function()
 		local isR15 = hum.RigType == Enum.HumanoidRigType.R15
 		local anim = mk("Animation", { AnimationId = "rbxassetid://" .. (isR15 and "18665825805" or "215384594") })
 		local animator = hum:FindFirstChildOfClass("Animator") or mk("Animator", nil, hum)
-		state.AnimTrack = animator:LoadAnimation(anim)
-		state.AnimTrack.Priority = Enum.AnimationPriority.Action4
-		state.AnimTrack:Play(0, 0.001, 0)
+		local ok, tr = pcall(function() return animator:LoadAnimation(anim) end)
 		anim:Destroy()
-		task.delay(0, function() if state.AnimTrack then state.AnimTrack.TimePosition = isR15 and 1.95 or 0.4 end end)
-		RunService:BindToRenderStep(state.RenderKey, Enum.RenderPriority.Camera.Value - 1, restoreRigUp)
+		if ok and tr then
+			state.AnimTrack = tr
+			tr.Priority = Enum.AnimationPriority.Action4
+			tr:Play(0, 0.001, 0)
+			task.delay(0, function() if state.AnimTrack then pcall(function() state.AnimTrack.TimePosition = isR15 and 1.95 or 0.4 end) end end)
+		end
+		pcall(function() RunService:BindToRenderStep(state.RenderKey, Enum.RenderPriority.Camera.Value - 1, restoreRigUp) end)
 		state.HeartbeatConn = trackConn(RunService.Heartbeat:Connect(shiftRigDown))
 	end
 	local function disable()
 		if not state.Enabled then return end
 		state.Enabled = false
 		for inst, val in pairs(state.Saved) do
-			if inst and inst.Parent then inst.Transparency = val end
+			if inst and inst.Parent then pcall(function() inst.Transparency = val end) end
 		end
 		cleanup()
 	end
@@ -977,7 +975,7 @@ local FEInvisible = (function()
 end)()
 
 local AntiInvis = (function()
-	local state = { Enabled = false, Conn = nil, RenderConn = nil, Revealed = {} }
+	local state = { Enabled = false, Conn = nil, Revealed = {} }
 	local function removeReveal(player)
 		local data = state.Revealed[player]
 		if not data then return end
@@ -1526,16 +1524,10 @@ local function updateSilentAimFOV()
 end
 
 local function spwnwhitebullet(orig, endpos)
-	if not Settings.ShowRealBulletPath then
-		return
-	end
-	if typeof(orig) ~= "Vector3" or typeof(endpos) ~= "Vector3" then
-		return
-	end
+	if not Settings.ShowRealBulletPath then return end
+	if typeof(orig) ~= "Vector3" or typeof(endpos) ~= "Vector3" then return end
 	local dist = (endpos - orig).Magnitude
-	if dist <= 0.01 then
-		return
-	end
+	if dist <= 0.01 then return end
 	local ok, part = pcall(function()
 		local p = Instance.new("Part")
 		p.Name = "whitetrace"
@@ -1552,24 +1544,16 @@ local function spwnwhitebullet(orig, endpos)
 		p.Parent = Workspace.CurrentCamera or Workspace
 		return p
 	end)
-	if not ok or not part then
-		return
-	end
-	local tw = TweenService:Create(part, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-		Transparency = 1
-	})
+	if not ok or not part then return end
+	local tw = TweenService:Create(part, TweenInfo.new(1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Transparency = 1 })
 	tw:Play()
 	tw.Completed:Connect(function()
-		if part and part.Parent then
-			part:Destroy()
-		end
+		if part and part.Parent then part:Destroy() end
 	end)
 end
 
 local function getSilentTargetPart(char)
-	if not char then
-		return nil
-	end
+	if not char then return nil end
 	local mode = Settings.SilentAimHitPart or "Head"
 	if mode == "Torso" then
 		return char:FindFirstChild("Torso") or char:FindFirstChild("UpperTorso") or char:FindFirstChild("HumanoidRootPart")
@@ -1578,9 +1562,7 @@ local function getSilentTargetPart(char)
 		local found = {}
 		for _, n in ipairs(list) do
 			local p = char:FindFirstChild(n)
-			if p then
-				table.insert(found, p)
-			end
+			if p then table.insert(found, p) end
 		end
 		return #found > 0 and found[math.random(1, #found)] or char:FindFirstChild("HumanoidRootPart")
 	elseif mode == "Legs" then
@@ -1588,9 +1570,7 @@ local function getSilentTargetPart(char)
 		local found = {}
 		for _, n in ipairs(list) do
 			local p = char:FindFirstChild(n)
-			if p then
-				table.insert(found, p)
-			end
+			if p then table.insert(found, p) end
 		end
 		return #found > 0 and found[math.random(1, #found)] or char:FindFirstChild("HumanoidRootPart")
 	elseif mode == "Random" then
@@ -1598,9 +1578,7 @@ local function getSilentTargetPart(char)
 		local found = {}
 		for _, n in ipairs(list) do
 			local p = char:FindFirstChild(n)
-			if p then
-				table.insert(found, p)
-			end
+			if p then table.insert(found, p) end
 		end
 		return #found > 0 and found[math.random(1, #found)] or char:FindFirstChild("HumanoidRootPart")
 	end
@@ -1608,38 +1586,26 @@ local function getSilentTargetPart(char)
 end
 
 local function isSilentVisible(origin, targetPart, targetChar)
-	if not Settings.SilentAimWallCheck then
-		return true
-	end
+	if not Settings.SilentAimWallCheck then return true end
 	local myChar = LocalPlayer.Character
-	if not myChar or not targetPart or not targetChar then
-		return false
-	end
+	if not myChar or not targetPart or not targetChar then return false end
 	local targetPos = targetPart.Position
-	if (targetPos - origin).Magnitude <= 2 then
-		return true
-	end
+	if (targetPos - origin).Magnitude <= 2 then return true end
 	local rp = RaycastParams.new()
 	rp.FilterType = Enum.RaycastFilterType.Exclude
 	rp.RespectCanCollide = false
 	rp.IgnoreWater = true
 	local ignore = { myChar, Workspace.CurrentCamera }
 	local rayIgnore = Workspace:FindFirstChild("RayIgnore")
-	if rayIgnore then
-		table.insert(ignore, rayIgnore)
-	end
+	if rayIgnore then table.insert(ignore, rayIgnore) end
 	rp.FilterDescendantsInstances = ignore
 	local cur = origin
 	for _ = 1, 10 do
 		local dir = targetPos - cur
-		if dir.Magnitude < 0.8 then
-			return true
-		end
+		if dir.Magnitude < 0.8 then return true end
 		local hit = Workspace:Raycast(cur, dir, rp)
 		local inst = hit and hit.Instance
-		if not inst or inst:IsDescendantOf(targetChar) then
-			return true
-		end
+		if not inst or inst:IsDescendantOf(targetChar) then return true end
 		local acc = inst:FindFirstAncestorOfClass("Accessory")
 		local mdl = inst:FindFirstAncestorOfClass("Model")
 		local otherHum = mdl and mdl ~= targetChar and mdl:FindFirstChildOfClass("Humanoid")
@@ -1647,10 +1613,7 @@ local function isSilentVisible(origin, targetPart, targetChar)
 		local passable = (inst.Transparency >= 0.9)
 			or n:find("nf_") or n:find("trigger") or n:find("zone") or n:find("spawn")
 			or acc ~= nil or otherHum ~= nil
-		if not passable then
-			hubwarn("isSilentVisible blocked by " .. inst:GetFullName())
-			return false
-		end
+		if not passable then return false end
 		table.insert(ignore, acc or mdl or inst)
 		rp.FilterDescendantsInstances = ignore
 		cur = hit.Position + dir.Unit * 0.05
@@ -1666,22 +1629,16 @@ local SilentAim = (function()
 
 	local function drawWhiteBulletOnce(orig, aimPos)
 		local now = os.clock()
-		if (now - lastWhiteAt) < 0.03 then
-			return
-		end
+		if (now - lastWhiteAt) < 0.03 then return end
 		lastWhiteAt = now
 		spwnwhitebullet(orig, aimPos)
 	end
 
 	local function getTarget()
-		if not Settings.SilentAim then
-			return nil, nil
-		end
+		if not Settings.SilentAim then return nil, nil end
 		local char, hum = getCharacter()
 		local cam = Workspace.CurrentCamera
-		if not char or not hum or hum.Health <= 0 or not cam then
-			return nil, nil
-		end
+		if not char or not hum or hum.Health <= 0 or not cam then return nil, nil end
 		local mousePos = getCrosshairPos()
 		local bestDist = tonumber(Settings.SilentAimFOV) or 180
 		local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
@@ -1707,14 +1664,10 @@ local SilentAim = (function()
 	end
 
 	local function getShotTarget()
-		if not Settings.SilentAim then
-			return nil, nil
-		end
+		if not Settings.SilentAim then return nil, nil end
 		local now = os.clock()
 		if (now - lastRollTime) < 0.025 then
-			if not lastRollOk then
-				return nil, nil
-			end
+			if not lastRollOk then return nil, nil end
 			local ch = lastRollPlayer and lastRollPlayer.Character
 			local hm = ch and ch:FindFirstChildOfClass("Humanoid")
 			if ch and hm and hm.Health > 0 and lastRollPart and lastRollPart.Parent == ch
@@ -1732,14 +1685,11 @@ local SilentAim = (function()
 		local p, part = getTarget()
 		lastRollOk = (p ~= nil and part ~= nil)
 		lastRollPlayer, lastRollPart = p, part
-		if part then
-			hubwarn("getShotTarget locked " .. p.Name .. "." .. part.Name)
-		end
 		return p, part
 	end
 
 	local function makeLegacyBullet(b, fallbackOrig, targetPos, targetPart)
-		local rObj = (typeof(b.RayObject) == "Ray" and b.RayObject) or (typeof(b.rayobject) == "Ray" and b.rayobject)
+		local rObj = (type(b) == "table" and ((typeof(b.RayObject) == "Ray" and b.RayObject) or (typeof(b.rayobject) == "Ray" and b.rayobject))) or nil
 		local orig = rObj and rObj.Origin or fallbackOrig
 		local dir = targetPos - orig
 		drawWhiteBulletOnce(orig, targetPos)
@@ -1747,13 +1697,11 @@ local SilentAim = (function()
 	end
 
 	local function isLegacyBullet(b)
-		return b.Hit ~= nil or b.hit ~= nil or b.RayObject ~= nil or b.rayobject ~= nil or b.Cframe ~= nil or b.cframe ~= nil
+		return type(b) == "table" and (b.Hit ~= nil or b.hit ~= nil or b.RayObject ~= nil or b.rayobject ~= nil or b.Cframe ~= nil or b.cframe ~= nil)
 	end
 
 	local function rewriteBulletsTable(bullets, fallbackOrig, targetPart)
-		if type(bullets) ~= "table" then
-			return nil
-		end
+		if type(bullets) ~= "table" then return nil end
 		local targetPos = predictAimPosition(targetPart) or targetPart.Position
 		if typeof(bullets[1]) == "Vector3" then
 			drawWhiteBulletOnce(bullets[1], targetPos)
@@ -1761,14 +1709,10 @@ local SilentAim = (function()
 		end
 		local keys = {}
 		for k in pairs(bullets) do
-			if type(k) == "number" and k >= 1 and k == math.floor(k) then
-				table.insert(keys, k)
-			end
+			if type(k) == "number" and k >= 1 and k == math.floor(k) then table.insert(keys, k) end
 		end
 		if #keys == 0 then
-			if isLegacyBullet(bullets) then
-				return makeLegacyBullet(bullets, fallbackOrig, targetPos, targetPart)
-			end
+			if isLegacyBullet(bullets) then return makeLegacyBullet(bullets, fallbackOrig, targetPos, targetPart) end
 			drawWhiteBulletOnce(fallbackOrig, targetPos)
 			return { { fallbackOrig, targetPos, targetPart } }
 		end
@@ -1780,34 +1724,36 @@ local SilentAim = (function()
 				local orig = (typeof(b[1]) == "Vector3" and b[1]) or fallbackOrig
 				drawWhiteBulletOnce(orig, targetPos)
 				table.insert(out, { orig, targetPos, targetPart })
-			elseif type(b) == "table" and isLegacyBullet(b) then
+			elseif isLegacyBullet(b) then
 				table.insert(out, makeLegacyBullet(b, fallbackOrig, targetPos, targetPart))
 			else
 				table.insert(out, b)
 			end
 		end
-		if #out > 0 then
-			return out
-		end
+		if #out > 0 then return out end
 		drawWhiteBulletOnce(fallbackOrig, targetPos)
 		return { { fallbackOrig, targetPos, targetPart } }
 	end
 
+	local function safeIsA(inst, cls)
+		if typeof(inst) ~= "Instance" then return false end
+		local ok, res = pcall(function() return inst:IsA(cls) end)
+		return ok and res == true
+	end
+
+	local function safeName(inst)
+		if typeof(inst) ~= "Instance" then return "" end
+		local ok, res = pcall(function() return inst.Name end)
+		return ok and tostring(res) or ""
+	end
+
 	local function hookTracers()
-		if tracersHooked then
-			return
-		end
+		if tracersHooked then return end
 		local ok, err = pcall(function()
 			local gt = getGunTracers()
-			if not gt then
-				hubwarn("hookTracers: GunTracers not found")
-				return
-			end
+			if not gt then return end
 			local fnKey = (type(gt.createBullet) == "function" and "createBullet") or (type(gt.CreateBullet) == "function" and "CreateBullet")
-			if not fnKey then
-				hubwarn("hookTracers: createBullet function not found")
-				return
-			end
+			if not fnKey then return end
 			local env = (typeof(getgenv) == "function" and getgenv()) or _G
 			env._NF_SilentTracerHandler = function(startPos, endPos)
 				if Settings.SilentAim and typeof(startPos) == "Vector3" and typeof(endPos) == "Vector3" then
@@ -1832,14 +1778,17 @@ local SilentAim = (function()
 				end
 				return startPos, endPos
 			end
-			if not env._NF_GunTracersHookedV2 then
+			if not env._NF_GunTracersHookedV3 then
 				local orig = gt[fnKey]
-				local wrapC = (typeof(newcclosure) == "function" and newcclosure) or function(fn)
-					return fn
-				end
+				local wrapC = (typeof(newcclosure) == "function" and newcclosure) or function(fn) return fn end
 				local hooked = wrapC(function(...)
 					local args, argc = { ... }, select("#", ...)
-					if not (typeof(checkcaller) == "function" and checkcaller()) and env._NF_SilentTracerHandler then
+					local isCaller = false
+					if typeof(checkcaller) == "function" then
+						local cok, cres = pcall(checkcaller)
+						isCaller = cok and cres == true
+					end
+					if not isCaller and env._NF_SilentTracerHandler then
 						if typeof(args[1]) == "Vector3" and typeof(args[2]) == "Vector3" then
 							local newStart, newEnd = env._NF_SilentTracerHandler(args[1], args[2])
 							if typeof(newStart) == "Vector3" and typeof(newEnd) == "Vector3" then
@@ -1855,60 +1804,44 @@ local SilentAim = (function()
 					return orig(table.unpack(args, 1, argc))
 				end)
 				if typeof(hookfunction) == "function" then
-					local hok, herr = pcall(function()
-						orig = hookfunction(orig, hooked)
-					end)
-					if not hok then
-						huberr("hookfunction on GunTracers failed: " .. tostring(herr))
-						gt[fnKey] = hooked
-					end
+					local hok = pcall(function() orig = hookfunction(orig, hooked) end)
+					if not hok then gt[fnKey] = hooked end
 				else
 					gt[fnKey] = hooked
 				end
-				env._NF_GunTracersHookedV2 = true
+				env._NF_GunTracersHookedV3 = true
 			end
 			tracersHooked = true
 		end)
-		if not ok then
-			huberr("hookTracers error: " .. tostring(err))
-		end
+		if not ok then hubwarn("hookTracers: " .. tostring(err)) end
 	end
 
 	do
 		local env = (typeof(getgenv) == "function" and getgenv()) or _G
 		local function isSelfCall()
-			return env._NF_InternalFire == true or (typeof(checkcaller) == "function" and checkcaller())
+			if env._NF_InternalFire == true then return true end
+			if typeof(checkcaller) == "function" then
+				local ok, res = pcall(checkcaller)
+				if ok and res == true then return true end
+			end
+			return false
 		end
+
 		local function tryInstallWithWrap(buildFn)
 			if typeof(newcclosure) == "function" then
-				local ok, err = pcall(function()
-					buildFn(newcclosure)
-				end)
-				if ok then
-					return true
-				end
-				hubwarn("newcclosure hook attempt failed: " .. tostring(err))
+				local ok, err = pcall(function() buildFn(newcclosure) end)
+				if ok then return true end
+				hubwarn("newcclosure fallback: " .. tostring(err))
 			end
-			local ok2, err2 = pcall(function()
-				buildFn(function(fn)
-					return fn
-				end)
-			end)
-			if not ok2 then
-				huberr("plain hook attempt failed: " .. tostring(err2))
-			end
+			local ok2, err2 = pcall(function() buildFn(function(fn) return fn end) end)
+			if not ok2 then hubwarn("plain hook fallback: " .. tostring(err2)) end
 			return ok2
 		end
 
-		env._NF_SilentShootHandlerV4 = function(_, bullets)
-			env._NF_HookIntercepted = true
-			if not Settings.SilentAim or type(bullets) ~= "table" then
-				return nil
-			end
+		env._NF_SilentShootHandlerV5 = function(_, bullets)
+			if not Settings.SilentAim or type(bullets) ~= "table" then return nil end
 			local _, part = getShotTarget()
-			if not part then
-				return nil
-			end
+			if not part then return nil end
 			local char = LocalPlayer.Character
 			local tool = char and char:FindFirstChildOfClass("Tool")
 			local muzzle = tool and tool:FindFirstChild("Muzzle")
@@ -1920,85 +1853,78 @@ local SilentAim = (function()
 			return orig and rewriteBulletsTable(bullets, orig, part) or nil
 		end
 
-		env._NF_SilentRayHandlerV4 = function(orig, dir)
-			if not Settings.SilentAim or typeof(orig) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 25 then
-				return nil
-			end
+		env._NF_SilentRayHandlerV5 = function(orig, dir)
+			if not Settings.SilentAim or typeof(orig) ~= "Vector3" or typeof(dir) ~= "Vector3" or dir.Magnitude < 25 then return nil end
 			local mobile = isMobileDevice()
-			if not mobile and (os.clock() - lastShotInput) >= 0.25 and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then
-				return nil
-			end
+			if not mobile and (os.clock() - lastShotInput) >= 0.25 and not UserInputService:IsMouseButtonPressed(Enum.UserInputType.MouseButton1) then return nil end
 			local char, _, root = getCharacter()
 			local tool = char and char:FindFirstChildOfClass("Tool")
 			local cam = Workspace.CurrentCamera
-			if not tool or not isGun(tool) or not cam or cam.CFrame.LookVector:Dot(dir.Unit) < -0.25 then
-				return nil
-			end
+			if not tool or not isGun(tool) or not cam or cam.CFrame.LookVector:Dot(dir.Unit) < -0.25 then return nil end
 			local head = char:FindFirstChild("Head")
 			local near = (head and (orig - head.Position).Magnitude < 25) or (root and (orig - root.Position).Magnitude < 25) or ((orig - cam.CFrame.Position).Magnitude < 25)
-			if not near then
-				return nil
-			end
+			if not near then return nil end
 			local _, part = getShotTarget()
 			local aimPos = part and (predictAimPosition(part) or part.Position)
 			local toTarget = aimPos and (aimPos - orig)
-			if not toTarget or toTarget.Magnitude < 0.01 then
-				return nil
-			end
+			if not toTarget or toTarget.Magnitude < 0.01 then return nil end
 			drawWhiteBulletOnce(orig, aimPos)
 			return toTarget.Unit * math.max(dir.Magnitude, toTarget.Magnitude + 5)
 		end
 
 		if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" then
-			if not env._NF_NamecallHookedV4 then
+			if not env._NF_NamecallHookedV5 then
 				local inHook = false
 				local ok = tryInstallWithWrap(function(wrapC)
 					local oldNamecall
 					oldNamecall = hookmetamethod(game, "__namecall", wrapC(function(self, ...)
 						local gs = _G.Settings
 						if not inHook and not isSelfCall() and typeof(self) == "Instance" then
-							local method = getnamecallmethod()
-							if method == "FireServer" and self.ClassName == "RemoteEvent" and self.Name == "ShootEvent" then
-								env._NF_HookIntercepted = true
-								if env._NF_MarkLocalShot then
-									env._NF_MarkLocalShot()
-								end
-								if gs and gs.SilentAim then
-									inHook = true
-									local okRw, rw = pcall(function(...)
-										return env._NF_SilentShootHandlerV4 and env._NF_SilentShootHandlerV4(self, ...)
-									end, ...)
-									inHook = false
-									if not okRw then
-										huberr("_NF_SilentShootHandlerV4 error: " .. tostring(rw))
-									elseif type(rw) == "table" and next(rw) ~= nil then
-										return oldNamecall(self, rw, select(2, ...))
+							local mok, method = pcall(getnamecallmethod)
+							if mok and type(method) == "string" then
+								if method == "FireServer" and safeIsA(self, "RemoteEvent") and safeName(self) == "ShootEvent" then
+									env._NF_HookIntercepted = true
+									if env._NF_MarkLocalShot then env._NF_MarkLocalShot() end
+									if gs and gs.SilentAim then
+										inHook = true
+										local okRw, rw = pcall(function(...)
+											return env._NF_SilentShootHandlerV5 and env._NF_SilentShootHandlerV5(self, ...)
+										end, ...)
+										inHook = false
+										if okRw and type(rw) == "table" and next(rw) ~= nil then
+											if select("#", ...) > 1 then
+												return oldNamecall(self, rw, select(2, ...))
+											end
+											return oldNamecall(self, rw)
+										end
 									end
-								end
-							elseif gs and gs.SilentAim then
-								if method == "Raycast" and self.ClassName == "Workspace" then
-									local orig, dir = ...
-									inHook = true
-									local okNd, nd = pcall(function()
-										return env._NF_SilentRayHandlerV4 and env._NF_SilentRayHandlerV4(orig, dir)
-									end)
-									inHook = false
-									if not okNd then
-										huberr("_NF_SilentRayHandlerV4 error: " .. tostring(nd))
-									elseif nd then
-										return oldNamecall(self, orig, nd, select(3, ...))
-									end
-								elseif (method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" or method == "FindPartOnRay") and self.ClassName == "Workspace" then
-									local ray = ...
-									inHook = true
-									local okNd, nd = pcall(function()
-										return typeof(ray) == "Ray" and env._NF_SilentRayHandlerV4 and env._NF_SilentRayHandlerV4(ray.Origin, ray.Direction)
-									end)
-									inHook = false
-									if not okNd then
-										huberr("_NF_SilentRayHandlerV4 legacy error: " .. tostring(nd))
-									elseif nd then
-										return oldNamecall(self, Ray.new(ray.Origin, nd), select(2, ...))
+								elseif gs and gs.SilentAim then
+									if method == "Raycast" and self == Workspace then
+										local orig, dir = ...
+										inHook = true
+										local okNd, nd = pcall(function()
+											return env._NF_SilentRayHandlerV5 and env._NF_SilentRayHandlerV5(orig, dir)
+										end)
+										inHook = false
+										if okNd and typeof(nd) == "Vector3" then
+											if select("#", ...) > 2 then
+												return oldNamecall(self, orig, nd, select(3, ...))
+											end
+											return oldNamecall(self, orig, nd)
+										end
+									elseif (method == "FindPartOnRayWithIgnoreList" or method == "FindPartOnRayWithWhitelist" or method == "FindPartOnRay") and self == Workspace then
+										local ray = ...
+										inHook = true
+										local okNd, nd = pcall(function()
+											return typeof(ray) == "Ray" and env._NF_SilentRayHandlerV5 and env._NF_SilentRayHandlerV5(ray.Origin, ray.Direction)
+										end)
+										inHook = false
+										if okNd and typeof(nd) == "Vector3" then
+											if select("#", ...) > 1 then
+												return oldNamecall(self, Ray.new(ray.Origin, nd), select(2, ...))
+											end
+											return oldNamecall(self, Ray.new(ray.Origin, nd))
+										end
 									end
 								end
 							end
@@ -2007,54 +1933,48 @@ local SilentAim = (function()
 					end))
 				end)
 				if ok then
-					env._NF_NamecallHookedV4 = true
+					env._NF_NamecallHookedV5 = true
 					hubwarn("hookmetamethod __namecall active")
-				else
-					huberr("hookmetamethod __namecall failed")
 				end
 			end
-			hooksInstalled = (env._NF_NamecallHookedV4 == true) or (env._NF_HookIntercepted == true)
-		else
-			hubwarn("hookmetamethod/getnamecallmethod missing, using fallback")
+			hooksInstalled = (env._NF_NamecallHookedV5 == true)
 		end
 
 		if not hooksInstalled and typeof(hookfunction) == "function" then
-			if not env._NF_FireServerHooked then
+			if not env._NF_FireServerHookedV5 then
 				local ok = tryInstallWithWrap(function(wrapC)
 					local targetRe = getShootEvent() or Instance.new("RemoteEvent")
 					local createdProbe = (targetRe.Parent == nil)
 					local origFS
 					origFS = hookfunction(targetRe.FireServer, wrapC(function(self, ...)
 						local gs = _G.Settings
-						if not isSelfCall() and typeof(self) == "Instance" and self.ClassName == "RemoteEvent" and self.Name == "ShootEvent" then
+						if not isSelfCall() and safeIsA(self, "RemoteEvent") and safeName(self) == "ShootEvent" then
 							env._NF_HookIntercepted = true
 							hooksInstalled = true
-							if env._NF_MarkLocalShot then
-								env._NF_MarkLocalShot()
-							end
+							if env._NF_MarkLocalShot then env._NF_MarkLocalShot() end
 							if gs and gs.SilentAim then
 								local okRw, rw = pcall(function(...)
-									return env._NF_SilentShootHandlerV4 and env._NF_SilentShootHandlerV4(self, ...)
+									return env._NF_SilentShootHandlerV5 and env._NF_SilentShootHandlerV5(self, ...)
 								end, ...)
-								if not okRw then
-									huberr("FireServer hook handler error: " .. tostring(rw))
-								elseif type(rw) == "table" and next(rw) ~= nil then
-									return origFS(self, rw, select(2, ...))
+								if okRw and type(rw) == "table" and next(rw) ~= nil then
+									if select("#", ...) > 1 then
+										return origFS(self, rw, select(2, ...))
+									end
+									return origFS(self, rw)
 								end
 							end
 						end
 						return origFS(self, ...)
 					end))
-					if createdProbe then
-						targetRe:Destroy()
-					end
+					if createdProbe then targetRe:Destroy() end
 				end)
 				if ok then
-					env._NF_FireServerHooked = true
-					hubwarn("FireServer hook installed")
-				else
-					huberr("FireServer hook failed")
+					env._NF_FireServerHookedV5 = true
+					hooksInstalled = true
+					hubwarn("FireServer hook fallback active")
 				end
+			else
+				hooksInstalled = true
 			end
 		end
 
@@ -2062,13 +1982,9 @@ local SilentAim = (function()
 	end
 
 	local function getRate(tool)
-		if not tool then
-			return 0.2
-		end
+		if not tool then return 0.2 end
 		local attr = tonumber(tool:GetAttribute("FireRate"))
-		if attr then
-			return math.max(0.05, attr)
-		end
+		if attr then return math.max(0.05, attr) end
 		local gs = tool:FindFirstChild("GunStates")
 		if gs then
 			local ok, st = pcall(require, gs)
@@ -2081,47 +1997,28 @@ local SilentAim = (function()
 
 	local function tryShoot()
 		local env = (typeof(getgenv) == "function" and getgenv()) or _G
-		if not Settings.SilentAim then
-			return
-		end
-		if env._NF_HookIntercepted then
-			return
-		end
+		if not Settings.SilentAim or env._NF_HookIntercepted then return end
 		local char = LocalPlayer.Character
 		local tool = char and char:FindFirstChildOfClass("Tool")
-		if not tool or not isGun(tool) or tool:GetAttribute("Reloading") == true or tool:GetAttribute("IsReloading") == true then
-			return
-		end
+		if not tool or not isGun(tool) or tool:GetAttribute("Reloading") == true or tool:GetAttribute("IsReloading") == true then return end
 		local now = os.clock()
-		if (now - lastFire) < math.max(0.08, getRate(tool)) then
-			return
-		end
+		if (now - lastFire) < math.max(0.08, getRate(tool)) then return end
 		local _, part = getShotTarget()
 		local head = char:FindFirstChild("Head") or char:FindFirstChild("HumanoidRootPart")
 		local shootEv = getShootEvent()
-		if not part or not head or not shootEv then
-			if not shootEv then
-				hubwarn("tryShoot: ShootEvent not found")
-			end
-			return
-		end
+		if not part or not head or not shootEv then return end
 		local aimPos = predictAimPosition(part) or part.Position
 		fireCleanShootEvent(shootEv, tool, head.Position, aimPos, part, getGunPelletCount(tool))
 		drawWhiteBulletOnce(head.Position, aimPos)
-		hubwarn("tryShoot fired clean ShootEvent at " .. part.Name)
 		lastFire = now
 	end
 
 	local function triggerFallbackCheck()
 		local char = LocalPlayer.Character
 		local tool = char and char:FindFirstChildOfClass("Tool")
-		if not tool or not isGun(tool) then
-			return
-		end
+		if not tool or not isGun(tool) then return end
 		local env = (typeof(getgenv) == "function" and getgenv()) or _G
-		if not env._NF_HookIntercepted then
-			tryShoot()
-		end
+		if not env._NF_HookIntercepted then tryShoot() end
 	end
 
 	trackConn(UserInputService.InputBegan:Connect(function(input, gpe)
@@ -2145,9 +2042,7 @@ local SilentAim = (function()
 		local ut = input.UserInputType
 		if ut == Enum.UserInputType.Touch then
 			activeTouches[input] = nil
-			if next(activeTouches) == nil then
-				shooting = false
-			end
+			if next(activeTouches) == nil then shooting = false end
 		elseif ut == Enum.UserInputType.MouseButton1 then
 			shooting = false
 		end
@@ -2182,9 +2077,7 @@ local SilentAim = (function()
 				lastShotInput, shooting = os.clock(), true
 				triggerFallbackCheck()
 			end))
-			deactConn = trackConn(tool.Deactivated:Connect(function()
-				shooting = false
-			end))
+			deactConn = trackConn(tool.Deactivated:Connect(function() shooting = false end))
 			uneqConn = trackConn(tool.Unequipped:Connect(clearShootingState))
 		end
 	end
@@ -2192,22 +2085,12 @@ local SilentAim = (function()
 	local function watchChar(char)
 		clearShootingState()
 		if diedConn then diedConn:Disconnect(); diedConn = nil end
-		if not char then
-			return
-		end
+		if not char then return end
 		local hum = char:FindFirstChildOfClass("Humanoid") or char:WaitForChild("Humanoid", 3)
-		if hum then
-			diedConn = trackConn(hum.Died:Connect(clearShootingState))
-		end
+		if hum then diedConn = trackConn(hum.Died:Connect(clearShootingState)) end
 		local cur = char:FindFirstChildOfClass("Tool")
-		if cur then
-			bindTool(cur)
-		end
-		trackConn(char.ChildAdded:Connect(function(c)
-			if c:IsA("Tool") then
-				bindTool(c)
-			end
-		end))
+		if cur then bindTool(cur) end
+		trackConn(char.ChildAdded:Connect(function(c) if c:IsA("Tool") then bindTool(c) end end))
 		trackConn(char.ChildRemoved:Connect(function(c)
 			if c:IsA("Tool") then
 				clearShootingState()
@@ -2701,7 +2584,7 @@ local BulletEffects = (function()
 	end))
 
 	trackConn(UserInputService.InputBegan:Connect(function(input, gpe)
-		if not gpe and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) and isHoldingGun() then
+		if not gpe and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch) and isHoldingGun() then
 			markLocalShot()
 		end
 	end))
@@ -2910,7 +2793,7 @@ local VisualExtras = (function()
 	local lastHitAt, lastFireAt = 0, 0
 	local prevHP = setmetatable({}, { __mode = "k" })
 	trackConn(UserInputService.InputBegan:Connect(function(input, gpe)
-		if not gpe and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch) then lastFireAt = os.clock() end
+		if not gpe and (input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType.Touch) then lastFireAt = os.clock() end
 	end))
 
 	local function placeLine(frame, p1, p2, thick)
@@ -2940,12 +2823,8 @@ local VisualExtras = (function()
 
 			chDot.BackgroundColor3 = primary
 			chDotSt.Color = secondary
-			for _, arm in ipairs({ chTop, chBottom, chLeft, chRight }) do
-				arm.BackgroundColor3 = primary
-			end
-			for _, st in ipairs({ chTopSt, chBotSt, chLeftSt, chRightSt }) do
-				st.Color = secondary
-			end
+			for _, arm in ipairs({ chTop, chBottom, chLeft, chRight }) do arm.BackgroundColor3 = primary end
+			for _, st in ipairs({ chTopSt, chBotSt, chLeftSt, chRightSt }) do st.Color = secondary end
 
 			chDot.Visible = (style ~= "T-Cross")
 			local showArms = (style ~= "Dot")
@@ -3094,9 +2973,7 @@ local VisualExtras = (function()
 						elseif r.Mode == "Ascension" then
 							item.Part.CFrame = item.StartCF + Vector3.new(0, elapsed * 6, 0)
 						end
-						if prog > 0.6 then
-							item.Part.Transparency = (prog - 0.6) / 0.4
-						end
+						if prog > 0.6 then item.Part.Transparency = (prog - 0.6) / 0.4 end
 					end
 				end
 			end
