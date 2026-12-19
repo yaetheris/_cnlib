@@ -1,5 +1,5 @@
 local g = getgenv and getgenv() or _G
-local ver = "5.5"
+local ver = "5.6"
 local ui = {}
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
@@ -1933,6 +1933,7 @@ do
 			themenames = {},
 			layers = {},
 			grid = create("Frame", {Name = "grid", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1}, background),
+			setups = {},
 			resetrain = nothing,
 			setupcurl = nothing,
 			setupdots = nothing,
@@ -2092,20 +2093,9 @@ local function settheme(name)
 	if name ~= "visualizer" then
 		stopmusic()
 	end
-	if name == "hackerman" then
-		fx.resetrain()
-	elseif name == "curl flow" then
-		fx.setupcurl()
-	elseif name == "dots" then
-		fx.setupdots()
-	elseif name == "fire" then
-		fx.setupfire()
-	elseif name == "black hole" then
-		fx.setuphole()
-	elseif name == "aurora" then
-		fx.setupaurora()
-	elseif name == "visualizer" then
-		fx.setupviz()
+	local setup = fx.setups and fx.setups[name]
+	if setup then
+		setup()
 	end
 	applytheme()
 end
