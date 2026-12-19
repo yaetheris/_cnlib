@@ -1,5 +1,5 @@
 local g = getgenv and getgenv() or _G
-local ver = "5.6"
+local ver = "5.7"
 local ui = {}
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
@@ -345,6 +345,7 @@ local gui = create("ScreenGui", {
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+	DisplayOrder = 5,
 }, player:WaitForChild("PlayerGui"))
 
 if sethiddenproperty then
@@ -639,7 +640,7 @@ local function makecategory(name, positiony, icon)
 
 	local progress = 0
 	local target = 0
-	
+
 	local function render()
 		local word = ui.translate and ui.translate(name) or name
 		local position = progress * (utf8.len(word) + 3)
@@ -1012,81 +1013,81 @@ pages.dashboard = homepage
 
 local updatestats
 do
-local madecard = makecard(homepage, "made by", 24, 0, 240, 92)
-makelabel(madecard, "Crimson nullity", Enum.Font.GothamBold, 20, 16, 34, 208, 26, white)
-makelabel(madecard, "creator of crimson lib", Enum.Font.Gotham, 13, 16, 62, 208, 18, gray)
+	local madecard = makecard(homepage, "made by", 24, 0, 240, 92)
+	makelabel(madecard, "Crimson nullity", Enum.Font.GothamBold, 20, 16, 34, 208, 26, white)
+	makelabel(madecard, "creator of crimson lib", Enum.Font.Gotham, 13, 16, 62, 208, 18, gray)
 
-local projectcard = makecard(homepage, "project", 276, 0, 240, 92)
-makelabel(projectcard, "a swag hub with swag thingys", Enum.Font.Gotham, 14, 16, 34, 208, 44, white)
+	local projectcard = makecard(homepage, "project", 276, 0, 240, 92)
+	makelabel(projectcard, "a swag hub with swag thingys", Enum.Font.Gotham, 14, 16, 34, 208, 44, white)
 
-local statscard = makecard(homepage, "stats", 24, 104, 492, 212)
-local playersvalue = makestat(statscard, "Players", 36)
-local agevalue = makestat(statscard, "Server age", 64)
-local sessionvalue = makestat(statscard, "Session time", 92)
-local fpsvalue = makestat(statscard, "FPS", 120)
-local pingvalue = makestat(statscard, "Ping", 148)
-local filteringvalue = makestat(statscard, "Filtering enabled", 176)
+	local statscard = makecard(homepage, "stats", 24, 104, 492, 212)
+	local playersvalue = makestat(statscard, "Players", 36)
+	local agevalue = makestat(statscard, "Server age", 64)
+	local sessionvalue = makestat(statscard, "Session time", 92)
+	local fpsvalue = makestat(statscard, "FPS", 120)
+	local pingvalue = makestat(statscard, "Ping", 148)
+	local filteringvalue = makestat(statscard, "Filtering enabled", 176)
 
-local filtering = true
-local filteringok, filteringresult = pcall(function()
-	return workspace.FilteringEnabled
-end)
-if filteringok and type(filteringresult) == "boolean" then
-	filtering = filteringresult
-end
-filteringvalue.Text = tostring(filtering)
-
-if not filtering then
-	table.insert(updaters, function()
-		filteringvalue.TextColor3 = Color3.fromHSV(os.clock() * 0.5 % 1, 1, 1)
+	local filtering = true
+	local filteringok, filteringresult = pcall(function()
+		return workspace.FilteringEnabled
 	end)
-end
-
-local green = Color3.fromRGB(80, 220, 100)
-local yellow = Color3.fromRGB(245, 220, 70)
-local orange = Color3.fromRGB(255, 150, 50)
-local red = Color3.fromRGB(255, 70, 70)
-
-local function formatage(seconds)
-	local total = math.floor(seconds)
-	local hours = total // 3600
-	local minutes = (total % 3600) // 60
-	if hours > 0 then
-		return hours .. "h " .. minutes .. "m"
+	if filteringok and type(filteringresult) == "boolean" then
+		filtering = filteringresult
 	end
-	return minutes .. "m"
-end
+	filteringvalue.Text = tostring(filtering)
 
-function updatestats(fps)
-	playersvalue.Text = #players:GetPlayers() .. " / " .. players.MaxPlayers
-	agevalue.Text = formatage(workspace.DistributedGameTime)
-	sessionvalue.Text = formatage(os.clock() - sessionstart)
-	fpsvalue.Text = tostring(math.floor(fps + 0.5))
-	fpsvalue.TextColor3 = fps >= 55 and green or fps >= 40 and yellow or fps >= 25 and orange or red
-	local ok, ping = pcall(function()
-		return player:GetNetworkPing() * 1000
+	if not filtering then
+		table.insert(updaters, function()
+			filteringvalue.TextColor3 = Color3.fromHSV(os.clock() * 0.5 % 1, 1, 1)
+		end)
+	end
+
+	local green = Color3.fromRGB(80, 220, 100)
+	local yellow = Color3.fromRGB(245, 220, 70)
+	local orange = Color3.fromRGB(255, 150, 50)
+	local red = Color3.fromRGB(255, 70, 70)
+
+	local function formatage(seconds)
+		local total = math.floor(seconds)
+		local hours = total // 3600
+		local minutes = (total % 3600) // 60
+		if hours > 0 then
+			return hours .. "h " .. minutes .. "m"
+		end
+		return minutes .. "m"
+	end
+
+	function updatestats(fps)
+		playersvalue.Text = #players:GetPlayers() .. " / " .. players.MaxPlayers
+		agevalue.Text = formatage(workspace.DistributedGameTime)
+		sessionvalue.Text = formatage(os.clock() - sessionstart)
+		fpsvalue.Text = tostring(math.floor(fps + 0.5))
+		fpsvalue.TextColor3 = fps >= 55 and green or fps >= 40 and yellow or fps >= 25 and orange or red
+		local ok, ping = pcall(function()
+			return player:GetNetworkPing() * 1000
+		end)
+		pingvalue.Text = ok and (math.floor(ping + 0.5) .. " ms") or "-"
+		if ok then
+			pingvalue.TextColor3 = ping <= 80 and green or ping <= 150 and yellow or ping <= 250 and orange or red
+		end
+	end
+
+	local statstimer = 0
+	local framecount = 0
+	table.insert(updaters, function(delta)
+		statstimer = statstimer + delta
+		framecount = framecount + 1
+		if statstimer < 0.5 then
+			return
+		end
+		local fps = framecount / statstimer
+		statstimer = 0
+		framecount = 0
+		if homepage.Visible and main.Visible then
+			updatestats(fps)
+		end
 	end)
-	pingvalue.Text = ok and (math.floor(ping + 0.5) .. " ms") or "-"
-	if ok then
-		pingvalue.TextColor3 = ping <= 80 and green or ping <= 150 and yellow or ping <= 250 and orange or red
-	end
-end
-
-local statstimer = 0
-local framecount = 0
-table.insert(updaters, function(delta)
-	statstimer = statstimer + delta
-	framecount = framecount + 1
-	if statstimer < 0.5 then
-		return
-	end
-	local fps = framecount / statstimer
-	statstimer = 0
-	framecount = 0
-	if homepage.Visible and main.Visible then
-		updatestats(fps)
-	end
-end)
 end
 
 if workspace.CurrentCamera then
@@ -1587,6 +1588,26 @@ if activegameurl then
 		end
 	end
 
+	local function fetchmodule()
+		local localpath = "crimson_game_" .. tostring(game.PlaceId) .. ".lua"
+		local ok, raw = pcall(function()
+			return game:HttpGet(activegameurl .. "?t=" .. os.time(), true)
+		end)
+		if ok and type(raw) == "string" and loadstring(raw) then
+			if writefile then
+				pcall(writefile, localpath, raw)
+			end
+			return raw, "remote"
+		end
+		if isfile and readfile and isfile(localpath) then
+			local readok, cached = pcall(readfile, localpath)
+			if readok and type(cached) == "string" and #cached > 0 then
+				return cached, "cache"
+			end
+		end
+		return raw, "remote"
+	end
+
 	local function loadmodule()
 		if loading then
 			return
@@ -1604,18 +1625,20 @@ if activegameurl then
 		gameapi.parent = container
 		statusbutton.Text = "status: loading game module..."
 		task.spawn(function()
-			local ok, raw = pcall(function()
-				return game:HttpGet(activegameurl .. "?t=" .. os.time(), true)
-			end)
-			if ok and type(raw) == "string" and #raw > 0 then
+			local raw, source = fetchmodule()
+			if raw then
 				local fn, err = loadstring(raw)
 				if fn then
-					local ran, problem = pcall(fn, gameapi)
+					local ran, problem = xpcall(function()
+						fn(gameapi)
+					end, function(e)
+						return debug.traceback(tostring(e), 2)
+					end)
 					if ran then
-						statusbutton.Text = "status: loaded (" .. tostring(game.PlaceId) .. ")"
+						statusbutton.Text = "status: loaded (" .. tostring(game.PlaceId) .. " / " .. source .. ")"
 					else
 						statusbutton.Text = "status: runtime error"
-						warn("[crimson lib] game module error: " .. tostring(problem))
+						warn("[crimson lib] game module error:\n" .. tostring(problem))
 					end
 				else
 					statusbutton.Text = "status: compile error"
@@ -1624,6 +1647,7 @@ if activegameurl then
 			else
 				statusbutton.Text = "status: failed to fetch module"
 			end
+
 			if settings.modern then
 				setcorners(true)
 			end
@@ -2548,17 +2572,9 @@ applytheme = function()
 	for _, renderer in ipairs(renderers) do
 		renderer()
 	end
-	ui.primarylight.gradient.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, black),
-		ColorSequenceKeypoint.new(0.5, hsl(settings.hue, settings.saturation, 0.5)),
-		ColorSequenceKeypoint.new(1, white),
-	})
+	ui.primarylight.gradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, black),ColorSequenceKeypoint.new(0.5, hsl(settings.hue, settings.saturation, 0.5)),ColorSequenceKeypoint.new(1, white),})
 	ui.primarysaturation.gradient.Color = ColorSequence.new(white, hsl(settings.hue, 1, 0.5))
-	ui.secondarylight.gradient.Color = ColorSequence.new({
-		ColorSequenceKeypoint.new(0, black),
-		ColorSequenceKeypoint.new(0.5, hsl(settings.hue2, settings.saturation2, 0.5)),
-		ColorSequenceKeypoint.new(1, white),
-	})
+	ui.secondarylight.gradient.Color = ColorSequence.new({ColorSequenceKeypoint.new(0, black),ColorSequenceKeypoint.new(0.5, hsl(settings.hue2, settings.saturation2, 0.5)),ColorSequenceKeypoint.new(1, white),})
 	ui.secondarysaturation.gradient.Color = ColorSequence.new(white, hsl(settings.hue2, 1, 0.5))
 	gradient.Color = ColorSequence.new(primary:Lerp(black, 0.3))
 	if grid.Visible then
@@ -2566,14 +2582,16 @@ applytheme = function()
 			cell.label.TextColor3 = primary
 		end
 	end
-	if layers["curl flow"].Visible then
+	local curllayer = layers["curl flow"]
+	if curllayer and curllayer.Visible then
 		for _, particle in ipairs(fx.curlparticles) do
 			particle.frame.BackgroundColor3 = primary
 			particle.twinx.BackgroundColor3 = primary
 			particle.twiny.BackgroundColor3 = primary
 		end
 	end
-	if layers.dots.Visible then
+	local dotslayer = layers.dots
+	if dotslayer and dotslayer.Visible then
 		for _, particle in ipairs(fx.dotparticles) do
 			particle.frame.BackgroundColor3 = primary
 		end
