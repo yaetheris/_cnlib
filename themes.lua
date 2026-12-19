@@ -819,12 +819,10 @@ end
 
 local lifelayer = makelayer("life")
 local starlayer = makelayer("constellation")
-local waveslayer = makelayer("waves")
 layers["game of life"] = lifelayer
 layers.constellation = starlayer
-layers.waves = waveslayer
 
-local lifecell = 16
+local lifecell = 8
 local lifecolumns = width // lifecell
 local liferows = math.ceil(height / lifecell)
 local lifecount = lifecolumns * liferows
@@ -867,11 +865,11 @@ end
 local function lifeinject(big)
 	if big then
 		for _ = 1, 4 do
-			lifenoise(math.random(1, lifecolumns), math.random(1, liferows), 16, 10, 0.38)
+			lifenoise(math.random(1, lifecolumns), math.random(1, liferows), 32, 20, 0.38)
 		end
 	else
 		for _ = 1, 2 do
-			lifenoise(math.random(1, lifecolumns), math.random(1, liferows), 12, 8, 0.4)
+			lifenoise(math.random(1, lifecolumns), math.random(1, liferows), 24, 16, 0.4)
 		end
 	end
 	for _ = 1, big and 4 or 2 do
@@ -888,8 +886,8 @@ local function setuplife()
 			local row = (index - 1) // lifecolumns
 			lifeframes[index] = create("Frame", {
 				Name = "cell",
-				Size = UDim2.fromOffset(lifecell - 2, lifecell - 2),
-				Position = UDim2.fromOffset(column * lifecell + 1, row * lifecell + 1),
+				Size = UDim2.fromOffset(lifecell - 1, lifecell - 1),
+				Position = UDim2.fromOffset(column * lifecell, row * lifecell),
 				BackgroundColor3 = primary,
 				BackgroundTransparency = 1,
 				BorderSizePixel = 0,
@@ -1035,8 +1033,6 @@ local starlinks = 150
 local starreach = 96
 local stars = {}
 local starlines = {}
-local shooters = {}
-local shootertimer = 1
 
 local function placeline(frame, x1, y1, x2, y2, thickness)
 	local dx = x2 - x1
@@ -1078,55 +1074,6 @@ local function setupstars()
 				BorderSizePixel = 0,
 				Visible = false,
 			}, starlayer)
-		end
-		for index = 1, 3 do
-			local frame = create("Frame", {
-				Name = "shooter",
-				Size = UDim2.fromOffset(100, 2),
-				AnchorPoint = Vector2.new(1, 0.5),
-				BackgroundColor3 = white,
-				BorderSizePixel = 0,
-				Visible = false,
-				ZIndex = 3,
-			}, starlayer)
-			create("UIGradient", {
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1),
-					NumberSequenceKeypoint.new(1, 0),
-				}),
-			}, frame)
-			shooters[index] = {frame = frame, active = false, x = 0, y = 0, dx = 0, dy = 0, speed = 0, age = 0, life = 1}
-		end
-	end
-	for _, shooter in ipairs(shooters) do
-		shooter.active = false
-		shooter.frame.Visible = false
-	end
-	shootertimer = 1
-end
-
-local function spawnshooter()
-	for _, shooter in ipairs(shooters) do
-		if not shooter.active then
-			local angle = math.rad(math.random(125, 160))
-			shooter.dx = math.cos(angle)
-			shooter.dy = math.sin(angle)
-			if math.random() < 0.6 then
-				shooter.x = math.random(math.floor(width * 0.3), width + 60)
-				shooter.y = -10
-			else
-				shooter.x = width + 10
-				shooter.y = math.random(0, math.floor(height * 0.5))
-			end
-			shooter.speed = 420 + math.random() * 260
-			shooter.age = 0
-			shooter.life = 1 + math.random() * 0.6
-			shooter.active = true
-			shooter.frame.Rotation = math.deg(angle)
-			shooter.frame.Size = UDim2.fromOffset(70 + math.random() * 70, 2)
-			shooter.frame.BackgroundColor3 = primary:Lerp(white, 0.75)
-			shooter.frame.Visible = true
-			return
 		end
 	end
 end
@@ -1191,114 +1138,6 @@ local function stepstars(delta)
 			starlines[index].Visible = false
 		end
 	end
-	shootertimer = shootertimer - delta
-	if shootertimer <= 0 then
-		spawnshooter()
-		shootertimer = 1.2 + math.random() * 2.6
-	end
-	for _, shooter in ipairs(shooters) do
-		if shooter.active then
-			shooter.age = shooter.age + delta
-			shooter.x = shooter.x + shooter.dx * shooter.speed * delta
-			shooter.y = shooter.y + shooter.dy * shooter.speed * delta
-			local life = shooter.age / shooter.life
-			if life >= 1 or shooter.x < -160 or shooter.y > height + 40 then
-				shooter.active = false
-				shooter.frame.Visible = false
-			else
-				shooter.frame.Position = UDim2.fromOffset(shooter.x, shooter.y)
-				shooter.frame.BackgroundTransparency = life > 0.7 and (life - 0.7) / 0.3 or 0
-			end
-		end
-	end
-end
-
-local wavecolumnwidth = 8
-local wavecolumns = width // wavecolumnwidth
-local wavecount = 3
-local wavebodies = {}
-local wavecrests = {}
-local wavesky
-local wavecolors = {}
-
-local function setupwaves()
-	if #wavebodies > 0 then
-		return
-	end
-	wavesky = create("Frame", {
-		Name = "sky",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = white,
-		BackgroundTransparency = 0.1,
-		BorderSizePixel = 0,
-	}, waveslayer)
-	create("UIGradient", {Rotation = 90, Color = ColorSequence.new(black, primary:Lerp(black, 0.7))}, wavesky)
-	for layer = 1, wavecount do
-		wavebodies[layer] = {}
-		for column = 1, wavecolumns do
-			local frame = create("Frame", {
-				Name = "wave",
-				Size = UDim2.fromOffset(wavecolumnwidth, 200),
-				Position = UDim2.fromOffset((column - 1) * wavecolumnwidth, height * 0.6),
-				BackgroundColor3 = primary,
-				BackgroundTransparency = 0.45 + layer * 0.08,
-				BorderSizePixel = 0,
-			}, waveslayer)
-			create("UIGradient", {
-				Rotation = 90,
-				Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 0),
-					NumberSequenceKeypoint.new(1, 0.85),
-				}),
-			}, frame)
-			wavebodies[layer][column] = frame
-		end
-	end
-	for column = 1, wavecolumns do
-		wavecrests[column] = create("Frame", {
-			Name = "crest",
-			Size = UDim2.fromOffset(wavecolumnwidth, 3),
-			BackgroundColor3 = white,
-			BackgroundTransparency = 0.35,
-			BorderSizePixel = 0,
-		}, waveslayer)
-	end
-end
-
-local function stepwaves(delta)
-	if not wavesky then
-		setupwaves()
-	end
-	local time = os.clock()
-	local hue, saturation, value = primary:ToHSV()
-	local sky = wavesky:FindFirstChildOfClass("UIGradient")
-	sky.Color = ColorSequence.new(black, primary:Lerp(black, 0.7))
-	for layer = 1, wavecount do
-		local base = height * (0.5 + (layer - 1) * 0.12)
-		local amplitude = 26 + (wavecount - layer) * 6
-		local speed = 0.55 + layer * 0.22
-		local direction = layer % 2 == 0 and -1 or 1
-		local color = Color3.fromHSV((hue + (layer - 1) * 0.035) % 1, saturation, math.max(value, 0.6)):Lerp(black, (wavecount - layer) * 0.18)
-		local bodies = wavebodies[layer]
-		for column = 1, wavecolumns do
-			local x = (column - 1) * wavecolumnwidth
-			local y = base
-				+ math.sin(x * 0.012 + time * speed * direction + layer) * amplitude
-				+ math.sin(x * 0.027 - time * speed * 0.7 * direction + layer * 2) * amplitude * 0.45
-			local frame = bodies[column]
-			frame.Position = UDim2.fromOffset(x, y)
-			frame.Size = UDim2.fromOffset(wavecolumnwidth, math.max(height - y + 4, 4))
-			if wavecolors[layer] ~= color then
-				frame.BackgroundColor3 = color
-			end
-			if layer == wavecount then
-				local crest = wavecrests[column]
-				crest.Position = UDim2.fromOffset(x, y)
-				crest.BackgroundColor3 = primary:Lerp(white, 0.55)
-			end
-		end
-		wavecolors[layer] = color
-	end
 end
 
 local themesteps = {
@@ -1312,10 +1151,9 @@ local themesteps = {
 	visualizer = stepviz,
 	["game of life"] = steplife,
 	constellation = stepstars,
-	waves = stepwaves,
 }
 
-local themenames = {"perlin", "hackerman", "curl flow", "dots", "fire", "black hole", "aurora", "visualizer", "game of life", "constellation", "waves", "gradient", "custom", "2015"}
+local themenames = {"perlin", "hackerman", "curl flow", "dots", "fire", "black hole", "aurora", "visualizer", "game of life", "constellation", "gradient", "custom", "2015"}
 
 local function sync(fn)
 	return function(...)
@@ -1353,7 +1191,6 @@ return {
 		visualizer = sync(setupviz),
 		["game of life"] = sync(setuplife),
 		constellation = sync(setupstars),
-		waves = sync(setupwaves),
 	},
 	stopmusic = stopmusic,
 	playmusic = playmusic,
