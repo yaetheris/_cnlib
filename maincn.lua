@@ -1,5 +1,5 @@
 local g = getgenv and getgenv() or _G
-local ver = "5.3"
+local ver = "5.4"
 local ui = {}
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
@@ -136,10 +136,10 @@ local scripts = {
 }
 
 local gamemodules = {
-	[86164638330564] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/86164638330564",
-	[92432535588391] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/92432535588391",
-	[4924922222] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/4924922222",
-	[155615604] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/155615604",
+	[86164638330564] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/86164638330564.lua",
+	[92432535588391] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/92432535588391.lua",
+	[4924922222] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/4924922222.lua",
+	[155615604] = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_games/155615604.lua",
 }
 
 local activegameurl = gamemodules[game.PlaceId] or gamemodules[game.GameId]
