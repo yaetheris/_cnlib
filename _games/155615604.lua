@@ -6,7 +6,7 @@ local uis = game:GetService("UserInputService")
 local ws = game:GetService("Workspace")
 local ts = game:GetService("TweenService")
 local hs = game:GetService("HttpService")
-local ver = "11"
+local ver = "12"
 
 local lp = api.player or plrs.LocalPlayer
 local mhidden = false
@@ -87,7 +87,6 @@ local defs = {
 	AntiInvis = false,
 	TaseBypass = false,
 	Noclip = false,
-	Invisible = false,
 	QuickRespawn = false,
 	ReturnOnDeath = false,
 	AutoCriminal = false,
@@ -156,10 +155,10 @@ local function getguipar()
 	end
 	local core = game:GetService("CoreGui")
 	if pcall(function()
-		local f = Instance.new("Folder")
-		f.Parent = core
-		f:Destroy()
-	end) then
+			local f = Instance.new("Folder")
+			f.Parent = core
+			f:Destroy()
+		end) then
 		return core
 	end
 	return lp:FindFirstChildOfClass("PlayerGui") or lp:FindFirstChild("PlayerGui")
@@ -1103,132 +1102,6 @@ local tasebp = (function()
 				hum = nil
 			end
 			return on
-		end,
-	}
-end)()
-
-local feinvis = (function()
-	local st = {on = false, shft = false, doff = nil, trk = nil, hbc = nil, hl = nil, svd = {}, rkey = "NF_CrimsonInvis"}
-	local function alive()
-		local _, h = getchar()
-		return h ~= nil and h.Health > 0
-	end
-	local function rstup()
-		if not st.shft then
-			return
-		end
-		local _, _, rt = getchar()
-		if rt and st.doff then
-			rt.CFrame = rt.CFrame * st.doff:Inverse()
-		end
-		st.shft = false
-		st.doff = nil
-		if st.trk then
-			st.trk:AdjustWeight(0.001)
-		end
-	end
-	local function shftdn()
-		if not st.on or st.shft or not alive() then
-			return
-		end
-		local _, h, rt = getchar()
-		if not h or not rt or h.SeatPart then
-			return
-		end
-		local r15 = h.RigType == Enum.HumanoidRigType.R15
-		local dy = h.HipHeight + rt.Size.Y * 0.5 - 1
-		local doff = CFrame.new(0, -dy, 0) * CFrame.Angles(math.rad(r15 and 180 or 90), 0, 0)
-		st.doff = doff
-		st.shft = true
-		rt.CFrame = rt.CFrame * doff
-		if st.trk then
-			st.trk:AdjustWeight(100)
-		end
-	end
-	local function clean()
-		rstup()
-		if st.hbc then
-			st.hbc:Disconnect()
-			st.hbc = nil
-		end
-		pcall(function()
-			runs:UnbindFromRenderStep(st.rkey)
-		end)
-		if st.trk then
-			pcall(function()
-				st.trk:Stop(0)
-				st.trk:Destroy()
-			end)
-			st.trk = nil
-		end
-		st.svd = {}
-		if st.hl then
-			pcall(function()
-				st.hl:Destroy()
-			end)
-			st.hl = nil
-		end
-	end
-	local function en()
-		if st.on or not alive() then
-			return
-		end
-		local ch, h = getchar()
-		if not ch or not h then
-			return
-		end
-		st.on = true
-		local pri = getcols()
-		for _, d in ipairs(ch:GetDescendants()) do
-			if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then
-				st.svd[d] = st.svd[d] or d.Transparency
-				d.Transparency = 0.99
-			end
-		end
-		st.hl = mk("Highlight", {Name = "FEInvisibleGhostOutline", FillTransparency = 1, OutlineColor = pri, OutlineTransparency = 0.1, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Adornee = ch}, ch)
-		local r15 = h.RigType == Enum.HumanoidRigType.R15
-		local anm = mk("Animation", {AnimationId = "rbxassetid://"..(r15 and "18665825805" or "215384594")})
-		local anmr = h:FindFirstChildOfClass("Animator") or mk("Animator", nil, h)
-		st.trk = anmr:LoadAnimation(anm)
-		st.trk.Priority = Enum.AnimationPriority.Action4
-		st.trk:Play(0, 0.001, 0)
-		anm:Destroy()
-		task.delay(0, function()
-			if st.trk then
-				st.trk.TimePosition = r15 and 1.95 or 0.4
-			end
-		end)
-		runs:BindToRenderStep(st.rkey, Enum.RenderPriority.Camera.Value - 1, rstup)
-		st.hbc = trk(runs.Heartbeat:Connect(shftdn))
-	end
-	local function dis()
-		if not st.on then
-			return
-		end
-		st.on = false
-		for inst, val in pairs(st.svd) do
-			if inst and inst.Parent then
-				inst.Transparency = val
-			end
-		end
-		clean()
-	end
-	trk(lp.CharacterAdded:Connect(function()
-		if st.on then
-			st.on = false
-			clean()
-			task.wait(0.2)
-			en()
-		end
-	end))
-	return {
-		set = function(v)
-			if v then
-				en()
-			else
-				dis()
-			end
-			return st.on
 		end,
 	}
 end)()
@@ -2418,26 +2291,6 @@ local sa = (function()
 									return oldnc(self, rw)
 								end
 							end
-						elseif gs and gs.SilentAim and self == ws then
-							if mth == "Raycast" then
-								local orig, dir = ...
-								hdepth += 1
-								local oknd, nd = pcall(env._NF_SilentRayHandlerV5, orig, dir)
-								hdepth -= 1
-								if oknd and typeof(nd) == "Vector3" then
-									return oldnc(self, orig, nd, select(3, ...))
-								end
-							elseif mth == "FindPartOnRayWithIgnoreList" or mth == "FindPartOnRayWithWhitelist" or mth == "FindPartOnRay" then
-								local ray = ...
-								if typeof(ray) == "Ray" then
-									hdepth += 1
-									local oknd, nd = pcall(env._NF_SilentRayHandlerV5, ray.Origin, ray.Direction)
-									hdepth -= 1
-									if oknd and typeof(nd) == "Vector3" then
-										return oldnc(self, Ray.new(ray.Origin, nd), select(2, ...))
-									end
-								end
-							end
 						end
 						return oldnc(self, ...)
 					end))
@@ -3562,7 +3415,6 @@ ctrls.AutoRun = api.toggle("auto run (stops on c crouch)", nxt(), cfg.AutoRun, f
 	end
 end)
 ctrls.Noclip = api.toggle("noclip", nxt(), cfg.Noclip, function(s) cfg.Noclip = s; noclip.set(s) end)
-ctrls.Invisible = api.toggle("invisible (fe)", nxt(), cfg.Invisible, function(s) cfg.Invisible = s; feinvis.set(s) end)
 ctrls.QuickRespawn = api.toggle("quick respawn", nxt(), cfg.QuickRespawn, function(s) cfg.QuickRespawn = s end)
 ctrls.ReturnOnDeath = api.toggle("return on death", nxt(), cfg.ReturnOnDeath, function(s) cfg.ReturnOnDeath = s end)
 ctrls.AutoCriminal = api.toggle("auto criminal", nxt(), cfg.AutoCriminal, function(s) cfg.AutoCriminal = s; autocrim.set(s) end)
@@ -3639,7 +3491,7 @@ for _, gun in ipairs({
 	{"grab fnfal", "FNFAL"},
 	{"grab mp5", "MP5"},
 	{"grab sniper", "Sniper"},
-}) do
+	}) do
 	api.button(gun[1], nxt(), function() tpgiver(gun[2]) end)
 end
 
@@ -3675,7 +3527,7 @@ for _, loc in ipairs({
 	{"prison interior", CFrame.new(918.77, 100, 2379.07)},
 	{"prison yard", CFrame.new(821.4232177734375, 97.99993133544922, 2479.514892578125)},
 	{"guards armory", CFrame.new(829.2570190429688, 99.9766616821289, 2242.1328125)},
-}) do
+	}) do
 	api.button(loc[1], nxt(), function() tploc(loc[2]) end)
 end
 
@@ -3775,7 +3627,6 @@ local function applycfg(tbl)
 	updfc()
 	tasebp.set(cfg.TaseBypass)
 	noclip.set(cfg.Noclip)
-	feinvis.set(cfg.Invisible)
 	antiinvis.set(cfg.AntiInvis)
 	autocrim.set(cfg.AutoCriminal)
 	dmgnums.set(cfg.DamageNumbers)
@@ -3808,7 +3659,7 @@ rfrcfglist()
 api.button("save config", nxt(), function()
 	local nm = tcfgname ~= "" and tcfgname or scfg
 	if nm == "" then
-		nm = "my_preset"
+		nm = "sigma"
 	end
 	local snp = {}
 	for k in pairs(defs) do
