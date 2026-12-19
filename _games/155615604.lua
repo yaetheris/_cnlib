@@ -6,7 +6,7 @@ local uis = game:GetService("UserInputService")
 local ws = game:GetService("Workspace")
 local ts = game:GetService("TweenService")
 local hs = game:GetService("HttpService")
-local ver = "12"
+local ver = "13"
 
 local lp = api.player or plrs.LocalPlayer
 local mhidden = false
@@ -2267,28 +2267,49 @@ local sa = (function()
 
 		if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" then
 			if not env._NF_NamecallHookedV5 then
+				local inhk = false
 				local ok = tryinst(function(wrp)
 					local oldnc
 					oldnc = hookmetamethod(game, "__namecall", wrp(function(self, ...)
-						if ncbroken or typeof(self) ~= "Instance" or isself() then
-							return oldnc(self, ...)
-						end
-						local mth = safemth()
 						local gs = _G.Settings
-						if mth == "FireServer" and self.ClassName == "RemoteEvent" and self.Name == "ShootEvent" then
-							env._NF_HookIntercepted = true
-							if env._NF_MarkLocalShot then
-								env._NF_MarkLocalShot()
-							end
-							if gs and gs.SilentAim then
-								hdepth += 1
-								local okrw, rw = pcall(env._NF_SilentShootHandlerV5, self, select(1, ...))
-								hdepth -= 1
-								if okrw and type(rw) == "table" then
-									if select("#", ...) > 1 then
+						if not inhk and not isself() and typeof(self) == "Instance" then
+							local mth = safemth()
+							if mth == "FireServer" and self.ClassName == "RemoteEvent" and self.Name == "ShootEvent" then
+								env._NF_HookIntercepted = true
+								if env._NF_MarkLocalShot then
+									env._NF_MarkLocalShot()
+								end
+								if gs and gs.SilentAim then
+									inhk = true
+									local okrw, rw = pcall(function(...)
+										return env._NF_SilentShootHandlerV5 and env._NF_SilentShootHandlerV5(self, ...)
+									end, ...)
+									inhk = false
+									if okrw and type(rw) == "table" then
 										return oldnc(self, rw, select(2, ...))
 									end
-									return oldnc(self, rw)
+								end
+							elseif gs and gs.SilentAim then
+								if mth == "Raycast" and self.ClassName == "Workspace" then
+									local orig, dir = ...
+									inhk = true
+									local oknd, nd = pcall(function()
+										return env._NF_SilentRayHandlerV5 and env._NF_SilentRayHandlerV5(orig, dir)
+									end)
+									inhk = false
+									if oknd and nd then
+										return oldnc(self, orig, nd, select(3, ...))
+									end
+								elseif (mth == "FindPartOnRayWithIgnoreList" or mth == "FindPartOnRayWithWhitelist" or mth == "FindPartOnRay") and self.ClassName == "Workspace" then
+									local ray = ...
+									inhk = true
+									local oknd, nd = pcall(function()
+										return typeof(ray) == "Ray" and env._NF_SilentRayHandlerV5 and env._NF_SilentRayHandlerV5(ray.Origin, ray.Direction)
+									end)
+									inhk = false
+									if oknd and nd then
+										return oldnc(self, Ray.new(ray.Origin, nd), select(2, ...))
+									end
 								end
 							end
 						end
@@ -2298,7 +2319,6 @@ local sa = (function()
 				if ok then
 					env._NF_NamecallHookedV5 = true
 					hks = true
-					hwarn("namecall v5 active")
 				else
 					ncbroken = true
 					hks = false
