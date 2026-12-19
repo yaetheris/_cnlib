@@ -6,7 +6,7 @@ local uis = game:GetService("UserInputService")
 local ws = game:GetService("Workspace")
 local ts = game:GetService("TweenService")
 local hs = game:GetService("HttpService")
-local ver = "13"
+local ver = "14"
 
 local lp = api.player or plrs.LocalPlayer
 local mhidden = false
@@ -2265,7 +2265,7 @@ local sa = (function()
 			return totgt.Unit * math.max(dir.Magnitude, totgt.Magnitude + 5)
 		end
 
-		if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" then
+		if false then --if typeof(hookmetamethod) == "function" and typeof(getnamecallmethod) == "function" then
 			if not env._NF_NamecallHookedV5 then
 				local inhk = false
 				local ok = tryinst(function(wrp)
@@ -2328,7 +2328,7 @@ local sa = (function()
 			end
 		end
 
-		if not hks and typeof(hookfunction) == "function" and not env._NF_FireServerHookedV5 then
+		if false then --if not hks and typeof(hookfunction) == "function" and not env._NF_FireServerHookedV5 then
 			local tre = getshootev()
 			if tre and tre:IsA("RemoteEvent") then
 				local ok = tryinst(function(wrp)
@@ -2381,7 +2381,7 @@ local sa = (function()
 
 	local function trysht()
 		local env = (typeof(getgenv) == "function" and getgenv()) or _G
-		if hks or env._NF_NamecallHookedV5 or env._NF_HookIntercepted or not cfg.SilentAim then
+		if hks or not cfg.SilentAim then--if hks or env._NF_NamecallHookedV5 or env._NF_HookIntercepted or not cfg.SilentAim then
 			return
 		end
 		local ch = lp.Character
@@ -2412,7 +2412,7 @@ local sa = (function()
 			return
 		end
 		local env = (typeof(getgenv) == "function" and getgenv()) or _G
-		if not hks and not env._NF_NamecallHookedV5 and not env._NF_HookIntercepted then
+		if not hks then --if not hks and not env._NF_NamecallHookedV5 and not env._NF_HookIntercepted then
 			trysht()
 		end
 	end
