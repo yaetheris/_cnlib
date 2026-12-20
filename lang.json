@@ -1,5 +1,5 @@
 {
-  "version": "4",
+  "version": "5",
   "pt": {
     "dashboard": "painel",
     "player": "jogador",
@@ -163,6 +163,14 @@
     "save config": "salvar config",
     "load config": "carregar config",
     "delete config": "apagar config"
+    "visuals": "visuais",
+    "line to target": "linha até o alvo",
+    "show health": "mostrar vida",
+    "show distance (studs)": "mostrar distância (studs)",
+    "include npcs": "incluir npcs",
+    "may cause lag": "pode causar lag",
+    "anti-seat": "anti-sentar",
+    "execute after teleport": "executar após teleporte"
   },
   "es": {
     "dashboard": "panel",
@@ -327,5 +335,13 @@
     "save config": "guardar config",
     "load config": "cargar config",
     "delete config": "eliminar config"
+    "visuals": "visuales",
+    "line to target": "línea hasta el objetivo",
+    "show health": "mostrar vida",
+    "show distance (studs)": "mostrar distancia (studs)",
+    "include npcs": "incluir npcs",
+    "may cause lag": "puede causar lag",
+    "anti-seat": "anti-sentarse",
+    "execute after teleport": "ejecutar tras teletransporte"
   }
 }
