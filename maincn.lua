@@ -1,5 +1,5 @@
 local g = getgenv and getgenv() or _G
-local ver = "5.8"
+local ver = "5.9"
 local ui = {}
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
@@ -11,7 +11,19 @@ end
 local cfgfile = "crimson_lib_cfg.json"
 local srcfile = "crimson_lib_src.lua"
 local http = game:GetService("HttpService")
-local unsaved = {walkspeed = true, jumppower = true, hipheight = true, noclip = true, infjump = true, quickrespawn = true, antiseat = true, invisible = true}
+local unsaved = {
+	walkspeed = true,
+	jumppower = true,
+	hipheight = true,
+	noclip = true,
+	infjump = true,
+	quickrespawn = true,
+	antiseat = true,
+	invisible = true,
+	cameradistance = true,
+	esp = true,
+	espnpcs = true,
+}
 
 local function savecfg(tbl)
 	if not writefile or not tbl then
@@ -184,6 +196,11 @@ local settings = {
 	quickrespawn = false,
 	antiseat = false,
 	invisible = false,
+	esp = false,
+	espnpcs = false,
+	espline = false,
+	esphealth = false,
+	espdistance = false,
 	buttonx = -1,
 	buttony = 0.5,
 }
@@ -353,6 +370,15 @@ if sethiddenproperty then
 else
 	gui.Parent = coregui
 end
+
+-- camada das linhas do esp (criada antes do main para ficar por baixo do hub)
+ui.esplayer = create("Frame", {
+	Name = "esp",
+	Size = UDim2.fromScale(1, 1),
+	BackgroundTransparency = 1,
+	BorderSizePixel = 0,
+	ZIndex = 0,
+}, gui)
 
 ui.clicksound = create("Sound", {Name = "click", SoundId = "rbxassetid://119354387183704", Volume = 1}, gui)
 ui.exitsound = create("Sound", {Name = "exit", SoundId = "rbxassetid://12222170", Volume = 1}, gui)
@@ -682,14 +708,18 @@ local function makecategory(name, positiony, icon)
 	end)
 end
 
+-- ordem: dashboard > player > visuals > game (se existir) > scripts > settings
 makecategory("dashboard", 84, 170940873)
 makecategory("player", 132, 81489458260315)
-makecategory("scripts", 180, 77860784119644)
-if activegameurl then
-	makecategory("game", 228, 16538185173)
-	makecategory("settings", 276, 7059346373)
-else
-	makecategory("settings", 228, 7059346373)
+makecategory("visuals", 180, 7035631382)
+do
+	local slot = 228
+	if activegameurl then
+		makecategory("game", slot, 16538185173)
+		slot = slot + 48
+	end
+	makecategory("scripts", slot, 77860784119644)
+	makecategory("settings", slot + 48, 7059346373)
 end
 
 local function makecard(parent, name, x, y, cardwidth, cardheight)
@@ -1090,6 +1120,36 @@ do
 	end)
 end
 
+-- zoom original da camera: guardado fora da instancia para sobreviver a reloads
+local origminzoom = player.CameraMinZoomDistance
+local origmaxzoom = player.CameraMaxZoomDistance
+
+local function restorezoom()
+	pcall(function()
+		player.CameraMinZoomDistance = 0.5
+	end)
+	pcall(function()
+		player.CameraMaxZoomDistance = origmaxzoom
+	end)
+	pcall(function()
+		player.CameraMinZoomDistance = origminzoom
+	end)
+end
+
+do
+	local store = g.cl_zoom
+	if store and store.place == game.PlaceId then
+		origminzoom = store.min
+		origmaxzoom = store.max
+		-- zoom ainda preso por uma execucao anterior: solta agora
+		if player.CameraMinZoomDistance >= player.CameraMaxZoomDistance and origminzoom < origmaxzoom then
+			restorezoom()
+		end
+	else
+		g.cl_zoom = {place = game.PlaceId, min = origminzoom, max = origmaxzoom}
+	end
+end
+
 if workspace.CurrentCamera then
 	settings.fov = math.floor(workspace.CurrentCamera.FieldOfView + 0.5)
 end
@@ -1103,8 +1163,6 @@ local defaults = {}
 for key, value in pairs(settings) do
 	defaults[key] = value
 end
-local origminzoom = player.CameraMinZoomDistance
-local origmaxzoom = player.CameraMaxZoomDistance
 
 local playerscroll = makescroll("player")
 pages.player = playerscroll
@@ -1128,7 +1186,6 @@ local function setzoom(value)
 end
 
 local prevfov = settings.fov
-local prevdist = settings.cameradistance
 local originals = {}
 
 loadcfg(settings)
@@ -1145,9 +1202,6 @@ ui.imagebackground.ImageTransparency = 1 - settings.imageopacity
 
 if settings.fov ~= prevfov then
 	fovchanged = true
-end
-if settings.cameradistance ~= prevdist then
-	setzoom(settings.cameradistance)
 end
 if settings.gameplaypaused then
 	pcall(function()
@@ -1202,23 +1256,53 @@ end))
 
 makeheader(playerscroll, "movement", 1)
 
-ui.walkslider = makeslider(playerscroll, "walk speed", 2, 0, 200, settings.walkspeed, 1, nil, function(value)
-	remember("WalkSpeed")
-	settings.walkspeed = value
-	walkchanged = true
-end)
+-- valores padrao do humanoid (lidos na primeira vez que o humanoid aparece)
+ui.basestats = {}
+ui.basehum = nil
 
-ui.jumpslider = makeslider(playerscroll, "jump power", 3, 0, 300, settings.jumppower, 1, nil, function(value)
-	remember("JumpPower")
-	settings.jumppower = value
-	jumpchanged = true
-end)
+do
+	-- devolve true se o valor precisa ser forcado, false se voltou pro padrao
+	-- (nesse caso o loop de forcar e quebrado e o jogo volta a controlar o valor)
+	local function applystat(property, value, tolerance)
+		local default = ui.basestats[property]
+		if default ~= nil and math.abs(value - default) <= tolerance then
+			local current = humanoid()
+			if current then
+				pcall(function()
+					current[property] = default
+				end)
+			end
+			originals[property] = nil
+			return false
+		end
+		remember(property)
+		return true
+	end
 
-ui.hipslider = makeslider(playerscroll, "hip height", 4, 0, 30, settings.hipheight, 0.5, nil, function(value)
-	remember("HipHeight")
-	settings.hipheight = value
-	hipchanged = true
-end)
+	ui.walkslider = makeslider(playerscroll, "walk speed", 2, 0, 200, settings.walkspeed, 1, nil, function(value)
+		settings.walkspeed = value
+		walkchanged = applystat("WalkSpeed", value, 0.5)
+	end)
+
+	ui.jumpslider = makeslider(playerscroll, "jump power", 3, 0, 300, settings.jumppower, 1, nil, function(value)
+		settings.jumppower = value
+		jumpchanged = applystat("JumpPower", value, 0.5)
+		if not jumpchanged and originals.UseJumpPower ~= nil then
+			local current = humanoid()
+			if current then
+				pcall(function()
+					current.UseJumpPower = originals.UseJumpPower
+				end)
+			end
+			originals.UseJumpPower = nil
+		end
+	end)
+
+	ui.hipslider = makeslider(playerscroll, "hip height", 4, 0, 30, settings.hipheight, 0.5, nil, function(value)
+		settings.hipheight = value
+		hipchanged = applystat("HipHeight", value, 0.25)
+	end)
+end
 
 table.insert(updaters, function()
 	local current = humanoid()
@@ -1254,32 +1338,90 @@ ui.antiseattoggle = maketoggle(playerscroll, "anti-seat", 6, settings.antiseat, 
 	local current = humanoid()
 	if current then
 		current:SetStateEnabled(Enum.HumanoidStateType.Seated, not state)
+		if state and (current.SeatPart or current.Sit) then
+			current.Sit = false
+		end
 	end
 end)
 
-table.insert(connections, runservice.Heartbeat:Connect(function()
-	if not settings.antiseat then
-		return
-	end
-	local current = humanoid()
-	if not current then
-		return
-	end
-	if current:GetStateEnabled(Enum.HumanoidStateType.Seated) then
-		current:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
-	end
-	if current.Sit then
+-- anti-seat: solta o assento uma vez (sem ficar repetindo pulo, que causava o voo)
+do
+	local lastrelease = 0
+	local lastcheck = 0
+	local strikes = 0
+	local strikestart = 0
+
+	local function release(current)
+		local character = current.Parent
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		local seat = current.SeatPart
+
 		current.Sit = false
-	end
-	if current.SeatPart then
-		local root = current.Parent and current.Parent:FindFirstChild("HumanoidRootPart")
-		local weld = root and root:FindFirstChild("SeatWeld")
-		if weld then
-			weld:Destroy()
+
+		if seat then
+			local weld = seat:FindFirstChild("SeatWeld")
+			if weld then
+				weld:Destroy()
+			end
 		end
-		current:ChangeState(Enum.HumanoidStateType.Jumping)
+		if root then
+			pcall(function()
+				for _, joint in ipairs(root:GetJoints()) do
+					if joint.Name == "SeatWeld" or (seat and joint:IsA("JointInstance") and (joint.Part0 == seat or joint.Part1 == seat)) then
+						joint:Destroy()
+					end
+				end
+			end)
+		end
+
+		if seat then
+			current:ChangeState(Enum.HumanoidStateType.GettingUp)
+		end
+
+		if root then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+
+		-- se o servidor insiste em sentar de novo, afasta o personagem do assento
+		local now = os.clock()
+		if now - strikestart > 1.5 then
+			strikes = 0
+			strikestart = now
+		end
+		strikes = strikes + 1
+		if strikes >= 4 and root and seat then
+			strikes = 0
+			local away = Vector3.new(root.Position.X - seat.Position.X, 0, root.Position.Z - seat.Position.Z)
+			if away.Magnitude < 0.1 then
+				away = -root.CFrame.LookVector
+			end
+			root.CFrame = root.CFrame + away.Unit * (seat.Size.Magnitude / 2 + 3) + Vector3.new(0, 2, 0)
+			root.AssemblyLinearVelocity = Vector3.zero
+		end
 	end
-end))
+
+	table.insert(connections, runservice.Heartbeat:Connect(function()
+		if not settings.antiseat then
+			return
+		end
+		local current = humanoid()
+		if not current then
+			return
+		end
+		local now = os.clock()
+		if now - lastcheck >= 0.5 then
+			lastcheck = now
+			if current:GetStateEnabled(Enum.HumanoidStateType.Seated) then
+				current:SetStateEnabled(Enum.HumanoidStateType.Seated, false)
+			end
+		end
+		if (current.SeatPart or current.Sit) and now - lastrelease >= 0.1 then
+			lastrelease = now
+			release(current)
+		end
+	end))
+end
 
 table.insert(connections, player.CharacterAdded:Connect(function(character)
 	local current = character:WaitForChild("Humanoid", 10)
@@ -1288,78 +1430,287 @@ table.insert(connections, player.CharacterAdded:Connect(function(character)
 	end
 end))
 
+-- invisible (fe): o corpo fica escondido abaixo do chao durante o heartbeat (o que o servidor replica)
+-- e e devolvido antes de renderizar (o que voce enxerga)
 ui.invis = (function()
-	local st = {en = false, sh = false, off = nil, tr = nil, hc = nil, hl = nil, sv = {}, rk = tostring(tick()):gsub("%.", "")}
-	local function tconn(c)
-		table.insert(connections, c)
-		return c
-	end
-	local function alive()
+	local st = {
+		en = false,
+		sh = false,
+		orig = nil,
+		shifted = nil,
+		root = nil,
+		char = nil,
+		tr = nil,
+		hl = nil,
+		hc = nil,
+		sc = nil,
+		dc = nil,
+		died = nil,
+		sv = {},
+		rk = randomname(),
+	}
+
+	local params = RaycastParams.new()
+	params.FilterType = Enum.RaycastFilterType.Exclude
+	params.IgnoreWater = true
+
+	local function parts()
 		local c = player.Character
 		local h = c and c:FindFirstChildOfClass("Humanoid")
-		return h ~= nil and h.Health > 0
+		local r = c and c:FindFirstChild("HumanoidRootPart")
+		return c, h, r
 	end
+
+	local function halfheight(part)
+		local cf = part.CFrame
+		local s = part.Size
+		return (math.abs(cf.RightVector.Y) * s.X + math.abs(cf.UpVector.Y) * s.Y + math.abs(cf.LookVector.Y) * s.Z) / 2
+	end
+
+	-- raycast para baixo atravessando parts transparentes (elas contam como parts mesmo assim)
+	-- ate achar algo solido; o corpo fica abaixo dele. no ar (pulo/voo) a profundidade cresce sozinha
+	local function hidedepth(character, root)
+		params.FilterDescendantsInstances = {character}
+		local rootpos = root.Position
+		local limit = workspace.FallenPartsDestroyHeight + 30
+		local cursor = rootpos
+		local solid
+		local lowest
+		for _ = 1, 8 do
+			local hit = workspace:Raycast(cursor, Vector3.new(0, -4000, 0), params)
+			if not hit then
+				break
+			end
+			local part = hit.Instance
+			local isterrain = part:IsA("Terrain")
+			local bottom
+			if isterrain then
+				bottom = hit.Position.Y - 12
+			else
+				bottom = part.Position.Y - halfheight(part)
+			end
+			bottom = math.min(bottom, hit.Position.Y - 0.5)
+			lowest = lowest and math.min(lowest, bottom) or bottom
+			local transparency = isterrain and 0 or part.Transparency
+			if transparency < 0.6 then
+				solid = bottom
+				break
+			end
+			cursor = Vector3.new(rootpos.X, bottom - 0.1, rootpos.Z)
+		end
+		local target = (solid or lowest or (rootpos.Y - 60)) - 5
+		target = math.min(target, rootpos.Y - 6)
+		return math.max(target, limit)
+	end
+
 	local function up()
-		if not st.sh then return end
-		local c = player.Character
-		local r = c and c:FindFirstChild("HumanoidRootPart")
-		if r and st.off then r.CFrame = r.CFrame * st.off:Inverse() end
-		st.sh, st.off = false, nil
-		if st.tr then pcall(function() st.tr:AdjustWeight(0.001) end) end
+		if not st.sh then
+			return
+		end
+		st.sh = false
+		local r = st.root
+		if r and r.Parent and st.orig and st.shifted then
+			-- se algo moveu o root enquanto escondido, mantem esse deslocamento
+			r.CFrame = st.orig + (r.CFrame.Position - st.shifted.Position)
+		end
+		st.orig = nil
+		st.shifted = nil
+		if st.tr then
+			pcall(function()
+				st.tr:AdjustWeight(0.001)
+			end)
+		end
 	end
+
 	local function down()
-		if not st.en or st.sh or not alive() then return end
-		local c = player.Character
-		local h = c and c:FindFirstChildOfClass("Humanoid")
-		local r = c and c:FindFirstChild("HumanoidRootPart")
-		if not h or not r or h.SeatPart then return end
-		local r15 = h.RigType == Enum.HumanoidRigType.R15
-		local off = CFrame.new(0, -(h.HipHeight + r.Size.Y * 0.5 - 1), 0) * CFrame.Angles(math.rad(r15 and 180 or 90), 0, 0)
-		st.off, st.sh = off, true
-		r.CFrame = r.CFrame * off
-		if st.tr then pcall(function() st.tr:AdjustWeight(100) end) end
+		if not st.en or st.sh then
+			return
+		end
+		local c, h, r = parts()
+		if not c or not h or not r or h.Health <= 0 or h.SeatPart or not r:IsDescendantOf(workspace) then
+			return
+		end
+		local cf = r.CFrame
+		local y = hidedepth(c, r)
+		local flip = math.rad(h.RigType == Enum.HumanoidRigType.R15 and 180 or 90)
+		local shifted = CFrame.new(cf.X, y, cf.Z) * cf.Rotation * CFrame.Angles(flip, 0, 0)
+		st.orig = cf
+		st.shifted = shifted
+		st.root = r
+		st.sh = true
+		r.CFrame = shifted
+		if st.tr then
+			pcall(function()
+				st.tr:AdjustWeight(100)
+			end)
+		end
 	end
+
+	local function seteffect(d)
+		if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then
+			if st.sv[d] == nil then
+				st.sv[d] = d.Transparency
+			end
+			d.Transparency = 0.99
+		end
+	end
+
+	local function makehighlight(c)
+		if st.hl then
+			pcall(function()
+				st.hl:Destroy()
+			end)
+		end
+		st.hl = create("Highlight", {
+			Archivable = false,
+			FillTransparency = 1,
+			OutlineColor = primary,
+			OutlineTransparency = 0.1,
+			DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+			Adornee = c,
+		}, c)
+	end
+
+	local function playanim(h)
+		if st.tr then
+			pcall(function()
+				st.tr:Stop(0)
+				st.tr:Destroy()
+			end)
+			st.tr = nil
+		end
+		local r15 = h.RigType == Enum.HumanoidRigType.R15
+		local anim = create("Animation", {AnimationId = "rbxassetid://" .. (r15 and "18665825805" or "215384594")})
+		local animator = h:FindFirstChildOfClass("Animator") or create("Animator", {}, h)
+		local ok, track = pcall(function()
+			return animator:LoadAnimation(anim)
+		end)
+		anim:Destroy()
+		if ok and track then
+			st.tr = track
+			track.Priority = Enum.AnimationPriority.Action4
+			track:Play(0, 0.001, 0)
+			task.delay(0, function()
+				if st.tr == track then
+					pcall(function()
+						track.TimePosition = r15 and 1.95 or 0.4
+					end)
+				end
+			end)
+		end
+	end
+
 	local function clr()
 		up()
-		if st.hc then st.hc:Disconnect(); st.hc = nil end
-		pcall(function() runservice:UnbindFromRenderStep(st.rk) end)
-		if st.tr then pcall(function() st.tr:Stop(0); st.tr:Destroy() end); st.tr = nil end
-		st.sv = {}
-		if st.hl then pcall(function() st.hl:Destroy() end); st.hl = nil end
-	end
-	local function en()
-		if st.en or not alive() then return end
-		local c = player.Character
-		local h = c and c:FindFirstChildOfClass("Humanoid")
-		if not c or not h then return end
-		st.en = true
-		for _, d in ipairs(c:GetDescendants()) do
-			if d:IsA("BasePart") or d:IsA("Decal") or d:IsA("Texture") then
-				st.sv[d] = st.sv[d] or d.Transparency
-				d.Transparency = 0.99
+		for _, key in ipairs({"hc", "sc", "dc", "died"}) do
+			if st[key] then
+				st[key]:Disconnect()
+				st[key] = nil
 			end
 		end
-		st.hl = create("Highlight", {Archivable = false, FillTransparency = 1, OutlineColor = primary, OutlineTransparency = 0.1, DepthMode = Enum.HighlightDepthMode.AlwaysOnTop, Adornee = c}, c)
-		local r15 = h.RigType == Enum.HumanoidRigType.R15
-		local an = create("Animation", {AnimationId = "rbxassetid://" .. (r15 and "18665825805" or "215384594")})
-		local ar = h:FindFirstChildOfClass("Animator") or create("Animator", {}, h)
-		local ok, tr = pcall(function() return ar:LoadAnimation(an) end)
-		an:Destroy()
-		if ok and tr then
-			st.tr = tr; tr.Priority = Enum.AnimationPriority.Action4; tr:Play(0, 0.001, 0)
-			task.delay(0, function() if st.tr then pcall(function() st.tr.TimePosition = r15 and 1.95 or 0.4 end) end end)
+		pcall(function()
+			runservice:UnbindFromRenderStep(st.rk)
+		end)
+		if st.tr then
+			pcall(function()
+				st.tr:Stop(0)
+				st.tr:Destroy()
+			end)
+			st.tr = nil
 		end
-		pcall(function() runservice:BindToRenderStep(st.rk, Enum.RenderPriority.Camera.Value - 1, up) end)
-		st.hc = tconn(runservice.Heartbeat:Connect(down))
+		if st.hl then
+			pcall(function()
+				st.hl:Destroy()
+			end)
+			st.hl = nil
+		end
 	end
+
+	local function en()
+		if st.en then
+			return
+		end
+		local c, h, r = parts()
+		if not c or not h or not r or h.Health <= 0 then
+			return
+		end
+		st.en = true
+		st.char = c
+		for _, d in ipairs(c:GetDescendants()) do
+			seteffect(d)
+		end
+		st.dc = c.DescendantAdded:Connect(seteffect)
+		makehighlight(c)
+		playanim(h)
+		-- restaura antes de tudo (prioridade First) e tambem antes da fisica (Stepped),
+		-- assim o root nunca fica escondido durante a simulacao
+		pcall(function()
+			runservice:BindToRenderStep(st.rk, Enum.RenderPriority.First.Value, up)
+		end)
+		st.sc = runservice.Stepped:Connect(up)
+		st.died = h.Died:Connect(up)
+		st.hc = runservice.Heartbeat:Connect(function()
+			if not st.en then
+				return
+			end
+			local cc, hh = parts()
+			if cc ~= st.char or not hh or hh.Health <= 0 then
+				return
+			end
+			if not st.tr then
+				playanim(hh)
+			end
+			if not st.hl or st.hl.Parent ~= cc then
+				makehighlight(cc)
+			end
+			down()
+		end)
+	end
+
 	local function dis()
-		if not st.en then return end
+		if not st.en then
+			return
+		end
 		st.en = false
-		for i, v in pairs(st.sv) do if i and i.Parent then pcall(function() i.Transparency = v end) end end
+		for part, value in pairs(st.sv) do
+			if part and part.Parent then
+				pcall(function()
+					part.Transparency = value
+				end)
+			end
+		end
+		st.sv = {}
 		clr()
 	end
-	tconn(player.CharacterAdded:Connect(function() if st.en then st.en = false; clr(); task.wait(0.2); en() end end))
-	return {set = function(v) if v then en() else dis() end; return st.en end}
+
+	table.insert(connections, player.CharacterAdded:Connect(function(character)
+		if not settings.invisible then
+			return
+		end
+		st.en = false
+		clr()
+		st.sv = {}
+		character:WaitForChild("Humanoid", 10)
+		character:WaitForChild("HumanoidRootPart", 10)
+		task.wait(0.2)
+		if settings.invisible then
+			en()
+		end
+	end))
+
+	table.insert(connections, {Disconnect = function()
+		st.en = false
+		pcall(clr)
+	end})
+
+	return {set = function(v)
+		if v then
+			en()
+		else
+			dis()
+		end
+		return st.en
+	end}
 end)()
 
 ui.invistoggle = maketoggle(playerscroll, "invisible (fe)", 6, settings.invisible, function(state)
@@ -1417,7 +1768,6 @@ end)
 ui.distanceslider = makeslider(playerscroll, "camera distance", 9, 1, 200, settings.cameradistance, 1, distanceformat, function(value)
 	settings.cameradistance = value
 	setzoom(value)
-	savecfg(settings)
 end)
 
 ui.followtoggle = maketoggle(playerscroll, "camera follows head", 10, settings.followhead, function(state)
@@ -1460,6 +1810,318 @@ ui.resetbutton.MouseButton1Click:Connect(function()
 	end
 	savecfg(settings)
 end)
+
+-- visuals > esp
+local visualsscroll = makescroll("visuals")
+pages.visuals = visualsscroll
+
+makeheader(visualsscroll, "esp", 1)
+
+ui.esp = {}
+
+do
+	local esplayer = ui.esplayer
+	local espfolder = create("Folder", {Name = randomname()}, gui.Parent or coregui)
+	local renderkey = randomname()
+	local entries = {}
+	local npcs = {}
+	local npcconn
+	local timer = 0
+
+	local function teamcolor(other)
+		if other and other.Team then
+			return other.TeamColor.Color
+		end
+		return white
+	end
+
+	local function escape(text)
+		return (tostring(text):gsub("&", "&amp;"):gsub("<", "&lt;"):gsub(">", "&gt;"))
+	end
+
+	local function newentry(model, other)
+		local entry = {model = model, plr = other, fresh = true}
+		entry.highlight = create("Highlight", {
+			Name = "h",
+			FillColor = white,
+			OutlineColor = white,
+			FillTransparency = 0.75,
+			OutlineTransparency = 0,
+			DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
+		}, espfolder)
+		entry.billboard = create("BillboardGui", {
+			Name = "b",
+			AlwaysOnTop = true,
+			LightInfluence = 0,
+			Size = UDim2.fromOffset(220, 20),
+			StudsOffset = Vector3.new(0, 2.2, 0),
+			SizeOffset = Vector2.new(0, 0.5),
+		}, espfolder)
+		entry.label = create("TextLabel", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Font = Enum.Font.GothamBold,
+			TextSize = 14,
+			TextColor3 = white,
+			TextStrokeTransparency = 0.4,
+			TextYAlignment = Enum.TextYAlignment.Bottom,
+			RichText = true,
+			Text = "",
+		}, entry.billboard)
+		entry.line = create("Frame", {
+			Name = "l",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BorderSizePixel = 0,
+			BackgroundColor3 = white,
+			Visible = false,
+		}, esplayer)
+		entries[model] = entry
+		return entry
+	end
+
+	local function destroyentry(entry)
+		for _, key in ipairs({"highlight", "billboard", "line"}) do
+			if entry[key] then
+				pcall(function()
+					entry[key]:Destroy()
+				end)
+			end
+		end
+	end
+
+	local function hideentry(entry)
+		entry.shown = false
+		entry.billboard.Adornee = nil
+		entry.highlight.Adornee = nil
+		entry.line.Visible = false
+	end
+
+	local function clearall()
+		for _, entry in pairs(entries) do
+			destroyentry(entry)
+		end
+		table.clear(entries)
+	end
+
+	-- projeta uma linha 3d na tela cortando o que fica atras da camera
+	local function projectline(camera, a, b)
+		local cf = camera.CFrame
+		local za = cf:PointToObjectSpace(a).Z
+		local zb = cf:PointToObjectSpace(b).Z
+		local near = -0.3
+		if za > near and zb > near then
+			return nil
+		end
+		local ca = a
+		local cb = b
+		if za > near then
+			ca = a:Lerp(b, (near - za) / (zb - za))
+		end
+		if zb > near then
+			cb = b:Lerp(a, (near - zb) / (za - zb))
+		end
+		local pa = camera:WorldToViewportPoint(ca)
+		local pb = camera:WorldToViewportPoint(cb)
+		return pa.X, pa.Y, pb.X, pb.Y
+	end
+
+	local function step(delta)
+		if not settings.esp then
+			if next(entries) then
+				clearall()
+			end
+			return
+		end
+		local camera = workspace.CurrentCamera
+		if not camera then
+			return
+		end
+
+		timer = timer + delta
+		local slow = timer >= 0.1
+		if slow then
+			timer = 0
+		end
+
+		local targets = {}
+		for _, other in ipairs(players:GetPlayers()) do
+			local character = other.Character
+			if other ~= player and character then
+				targets[character] = other
+			end
+		end
+		if settings.espnpcs then
+			for model in pairs(npcs) do
+				if model.Parent then
+					if targets[model] == nil and model ~= player.Character then
+						targets[model] = false
+					end
+				else
+					npcs[model] = nil
+				end
+			end
+		end
+		for model, entry in pairs(entries) do
+			if targets[model] == nil then
+				destroyentry(entry)
+				entries[model] = nil
+			end
+		end
+
+		local lchar = player.Character
+		local lroot = lchar and lchar:FindFirstChild("HumanoidRootPart")
+		local ltorso = lchar and (lchar:FindFirstChild("UpperTorso") or lchar:FindFirstChild("Torso")) or lroot
+
+		for model, other in pairs(targets) do
+			local entry = entries[model] or newentry(model, other or nil)
+			local root = model:FindFirstChild("HumanoidRootPart") or model.PrimaryPart
+			local hum = entry.hum
+			if not hum or hum.Parent ~= model then
+				hum = model:FindFirstChildOfClass("Humanoid")
+				entry.hum = hum
+			end
+
+			if not root or not hum or hum.Health <= 0 then
+				if entry.shown ~= false then
+					hideentry(entry)
+				end
+			else
+				entry.shown = true
+				local head = model:FindFirstChild("Head") or root
+				if entry.billboard.Adornee ~= head then
+					entry.billboard.Adornee = head
+				end
+				if entry.highlight.Adornee ~= model then
+					entry.highlight.Adornee = model
+				end
+
+				if slow or entry.fresh then
+					entry.fresh = nil
+					local color = other and teamcolor(other) or white
+					entry.color = color
+					entry.highlight.FillColor = color
+					entry.highlight.OutlineColor = color
+
+					local name = other and other.Name or model.Name
+					local lines = {'<font color="#' .. color:ToHex() .. '">' .. escape(name) .. "</font>"}
+					if settings.esphealth then
+						local maxhealth = hum.MaxHealth
+						local ratio = maxhealth > 0 and math.clamp(hum.Health / maxhealth, 0, 1) or 0
+						local healthcolor = Color3.fromRGB(255, 70, 70):Lerp(Color3.fromRGB(80, 220, 100), ratio)
+						table.insert(lines, '<font color="#' .. healthcolor:ToHex() .. '">' .. math.floor(hum.Health + 0.5) .. " / " .. math.floor(maxhealth + 0.5) .. " hp</font>")
+					end
+					if settings.espdistance and lroot then
+						table.insert(lines, math.floor((lroot.Position - root.Position).Magnitude + 0.5) .. " studs")
+					end
+					entry.label.Text = table.concat(lines, "\n")
+					entry.billboard.Size = UDim2.fromOffset(220, #lines * 16 + 4)
+				end
+
+				if settings.espline and ltorso then
+					local torso = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or root
+					local x1, y1, x2, y2 = projectline(camera, ltorso.Position, torso.Position)
+					local line = entry.line
+					if x1 then
+						local dx = x2 - x1
+						local dy = y2 - y1
+						line.Size = UDim2.fromOffset(math.sqrt(dx * dx + dy * dy), 1.5)
+						line.Position = UDim2.fromOffset((x1 + x2) / 2, (y1 + y2) / 2)
+						line.Rotation = math.deg(math.atan2(dy, dx))
+						line.BackgroundColor3 = entry.color or white
+						line.Visible = true
+					else
+						line.Visible = false
+					end
+				elseif entry.line.Visible then
+					entry.line.Visible = false
+				end
+			end
+		end
+	end
+
+	local function npcadd(object)
+		if object:IsA("Humanoid") then
+			local model = object.Parent
+			if model and model:IsA("Model") and model ~= player.Character and not players:GetPlayerFromCharacter(model) then
+				npcs[model] = true
+			end
+		end
+	end
+
+	function ui.esp.setnpcs(state)
+		if npcconn then
+			npcconn:Disconnect()
+			npcconn = nil
+		end
+		table.clear(npcs)
+		if state then
+			npcconn = workspace.DescendantAdded:Connect(npcadd)
+			task.spawn(function()
+				for index, object in ipairs(workspace:GetDescendants()) do
+					if not settings.espnpcs then
+						break
+					end
+					npcadd(object)
+					if index % 4000 == 0 then
+						task.wait()
+					end
+				end
+			end)
+		end
+	end
+
+	function ui.esp.shutdown()
+		ui.esp.setnpcs(false)
+		pcall(function()
+			runservice:UnbindFromRenderStep(renderkey)
+		end)
+		clearall()
+		pcall(function()
+			espfolder:Destroy()
+		end)
+	end
+
+	-- roda depois da camera (prioridade Last) para a linha acompanhar o frame final
+	runservice:BindToRenderStep(renderkey, Enum.RenderPriority.Last.Value, step)
+	table.insert(connections, {Disconnect = ui.esp.shutdown})
+end
+
+ui.esptoggle = maketoggle(visualsscroll, "esp", 2, settings.esp, function(state)
+	settings.esp = state
+end)
+
+ui.esplinetoggle = maketoggle(visualsscroll, "line to target", 3, settings.espline, function(state)
+	settings.espline = state
+	savecfg(settings)
+end)
+
+ui.esphealthtoggle = maketoggle(visualsscroll, "show health", 4, settings.esphealth, function(state)
+	settings.esphealth = state
+	savecfg(settings)
+end)
+
+ui.espdisttoggle = maketoggle(visualsscroll, "show distance (studs)", 5, settings.espdistance, function(state)
+	settings.espdistance = state
+	savecfg(settings)
+end)
+
+ui.espnpctoggle = maketoggle(visualsscroll, "include npcs", 6, settings.espnpcs, function(state)
+	settings.espnpcs = state
+	ui.esp.setnpcs(state)
+end)
+
+create("TextLabel", {
+	Name = "warning",
+	AnchorPoint = Vector2.new(1, 0),
+	Position = UDim2.new(1, -50, 0, 0),
+	Size = UDim2.new(0, 170, 1, 0),
+	BackgroundTransparency = 1,
+	Font = Enum.Font.GothamMedium,
+	TextSize = 12,
+	TextColor3 = Color3.fromRGB(245, 220, 70),
+	TextXAlignment = Enum.TextXAlignment.Right,
+	Text = "may cause lag",
+}, ui.espnpctoggle.row)
 
 local scriptsscroll = makescroll("scripts")
 pages.scripts = scriptsscroll
@@ -2284,15 +2946,7 @@ local function resetall()
 			camera.CameraSubject = current
 		end
 	end
-	pcall(function()
-		player.CameraMinZoomDistance = 0.5
-	end)
-	pcall(function()
-		player.CameraMaxZoomDistance = origmaxzoom
-	end)
-	pcall(function()
-		player.CameraMinZoomDistance = origminzoom
-	end)
+	restorezoom()
 	setnoclip(false)
 	setgameplaypaused(false)
 
@@ -2314,6 +2968,12 @@ local function resetall()
 	ui.antiseattoggle.set(false)
 	ui.invistoggle.set(false)
 	ui.invis.set(false)
+	ui.esptoggle.set(false)
+	ui.esplinetoggle.set(false)
+	ui.esphealthtoggle.set(false)
+	ui.espdisttoggle.set(false)
+	ui.espnpctoggle.set(false)
+	ui.esp.setnpcs(false)
 	ui.autoruntoggle.set(true)
 	if ui.translatetoggle then
 		ui.translatetoggle.set(true)
@@ -2383,9 +3043,18 @@ local function unload()
 	stopmusic()
 	ui.invis.set(false)
 	restore()
+	restorezoom()
 	setnoclip(false)
 	settings.infjump = false
+	settings.esp = false
 	guiservice:SetGameplayPausedNotificationEnabled(true)
+	if settings.followhead then
+		local camera = workspace.CurrentCamera
+		local current = humanoid()
+		if camera and current then
+			camera.CameraSubject = current
+		end
+	end
 	if delfile and isfile and isfile(srcfile) then
 		pcall(delfile, srcfile)
 	end
@@ -2488,6 +3157,7 @@ table.insert(connections, userinput.InputEnded:Connect(function(input)
 	if activeslider and (input == activeinput or input.UserInputType == Enum.UserInputType.MouseButton1) then
 		activeslider = nil
 		playerscroll.ScrollingEnabled = true
+		visualsscroll.ScrollingEnabled = true
 		settingsscroll.ScrollingEnabled = true
 		if pages.game then
 			pages.game.ScrollingEnabled = true
@@ -2621,15 +3291,25 @@ table.insert(connections, runservice.Heartbeat:Connect(function(delta)
 			applytheme()
 		end
 	end
+
+	-- guarda os valores padrao do humanoid antes de qualquer alteracao
+	local current = humanoid()
+	if current and ui.basehum ~= current then
+		ui.basehum = current
+		ui.basestats.WalkSpeed = current.WalkSpeed
+		ui.basestats.JumpPower = current.JumpPower
+		ui.basestats.HipHeight = current.HipHeight
+	end
+
 	if walkchanged or jumpchanged or hipchanged then
-		local current = humanoid()
-		if current then
+		if current and ui.basehum == current then
 			if walkchanged and current.WalkSpeed ~= settings.walkspeed then
 				remember("WalkSpeed")
 				current.WalkSpeed = settings.walkspeed
 			end
 			if jumpchanged then
 				if not current.UseJumpPower then
+					remember("UseJumpPower")
 					current.UseJumpPower = true
 				end
 				if current.JumpPower ~= settings.jumppower then
@@ -2665,7 +3345,18 @@ g.cl_sys.exit = function()
 	stopmusic()
 	pcall(ui.invis.set, false)
 	restore()
+	restorezoom()
 	setnoclip(false)
+	settings.esp = false
+	if settings.followhead then
+		pcall(function()
+			local camera = workspace.CurrentCamera
+			local current = humanoid()
+			if camera and current then
+				camera.CameraSubject = current
+			end
+		end)
+	end
 	for _, connection in ipairs(connections) do
 		pcall(function()
 			connection:Disconnect()
@@ -2734,16 +3425,29 @@ do
 	dashbutton("unload hub", 2, unload)
 
 	dashbutton("reload hub", 3, function(button)
-		local code = g.cl_src
-		if not code and isfile and readfile and isfile(srcfile) then
-			code = readfile(srcfile)
-		end
-		local fn = code and loadstring(code)
-		if fn then
-			task.spawn(fn)
-		else
-			flash(button, "no source")
-		end
+		button.Text = "loading..."
+		task.spawn(function()
+			local ok = pcall(function()
+				local code = game:HttpGet("https://raw.githubusercontent.com/yaetheris/_cnlib/main/loader.lua?t=" .. os.time(), true)
+				local fn = loadstring(code)
+				if not fn then
+					error("compile")
+				end
+				fn()
+			end)
+			if not ok then
+				local code = g.cl_src
+				if not code and isfile and readfile and isfile(srcfile) then
+					code = readfile(srcfile)
+				end
+				local fn = code and loadstring(code)
+				if fn then
+					task.spawn(fn)
+				else
+					flash(button, "no source")
+				end
+			end
+		end)
 	end)
 end
 
