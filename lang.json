@@ -170,7 +170,7 @@
     "include npcs": "incluir npcs",
     "may cause lag": "pode causar lag",
     "anti-seat": "anti-sentar",
-    "execute after teleport": "executar após teleporte",
+    "execute after teleport": "executar após teleporte"
   },
   "es": {
     "dashboard": "panel",
@@ -342,6 +342,6 @@
     "include npcs": "incluir npcs",
     "may cause lag": "puede causar lag",
     "anti-seat": "anti-sentarse",
-    "execute after teleport": "ejecutar tras teletransporte",
+    "execute after teleport": "ejecutar tras teletransporte"
   }
 }
