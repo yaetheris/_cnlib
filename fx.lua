@@ -579,7 +579,7 @@ local fun = {
 	assemblies = {},
 	hue = 0,
 	ghostlife = 0.8,
-	ghostreach = 1.5,
+	ghostreach = 0.5,
 	ghostoffset = 0.6,
 	moveparts = {},
 	movecframes = {},
@@ -769,7 +769,7 @@ local function spawnghosts(character)
 		if ghost then
 			ghost.Material = Enum.Material.Neon
 			ghost.Color = color
-			ghost.Transparency = 0.3
+			ghost.Transparency = 0.5
 			ghost.CFrame = ghost.CFrame + back * fun.ghostoffset
 			ghost.Parent = fxfolder
 			table.insert(fun.ghosts, {part = ghost, born = now, start = ghost.CFrame, back = back})
