@@ -754,7 +754,7 @@ local function spawnghosts(character)
 		if ghost then
 			ghost.Material = Enum.Material.Neon
 			ghost.Color = color
-			ghost.Transparency = 0.45
+			ghost.Transparency = 0.3
 			ghost.Parent = fxfolder
 			table.insert(fun.ghosts, {part = ghost, born = os.clock()})
 		end
@@ -787,9 +787,9 @@ local function funstep(delta)
 					fun.highlight:Destroy()
 				end
 				fun.highlight = create("Highlight", {
-					FillTransparency = 1,
-					OutlineTransparency = 0.5,
-					DepthMode = Enum.HighlightDepthMode.Occluded,
+					FillTransparency = 0.65,
+					OutlineTransparency = 0,
+					DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
 					Adornee = character,
 				}, character)
 			end
