@@ -1,5 +1,5 @@
 local g = getgenv and getgenv() or _G
-local ver = "6.0"
+local ver = "6.1"
 local ui = {}
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
