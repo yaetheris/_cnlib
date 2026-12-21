@@ -754,7 +754,7 @@ end
 
 local function spawnghosts(character)
 	local color = Color3.fromHSV(fun.hue, 0.85, 1)
-	local back = Vector3.new(0, 0, 1)
+	local back = Vector3.new(0, 0, 0.5)
 	local root = character:FindFirstChild("HumanoidRootPart")
 	if root then
 		local look = root.CFrame.LookVector
