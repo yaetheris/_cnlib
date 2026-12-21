@@ -28,7 +28,7 @@ local version = "1"
 local module = {version = version}
 local toggles = {}
 local lists = {}
-local state = {fullbright = false, nofog = false, noshadows = false, damage = false, flowery = false, floweryontop = false, killfx = false, deathfx = false, respawnfx = false}
+local state = {fullbright = false, nofog = false, noshadows = false, damage = false, flowery = false, killfx = false, deathfx = false, respawnfx = false}
 local stopped = false
 
 local fxfolder = create("Folder", {Name = randomname()}, workspace)
@@ -580,7 +580,7 @@ local fun = {
 	hue = 0,
 	ghostlife = 0.8,
 	ghostreach = 0.5,
-	ghostoffset = 0.25,
+	ghostoffset = 0.1,
 	moveparts = {},
 	movecframes = {},
 	spawntimer = 0,
@@ -777,120 +777,6 @@ local function spawnghosts(character)
 	end
 end
 
-local ontop = {gui = nil, camera = nil, parts = {}, character = nil, connection = nil, dirty = false, built = 0, attempt = 0}
-
-local function ontopclear()
-	if ontop.connection then
-		ontop.connection:Disconnect()
-		ontop.connection = nil
-	end
-	for _, pair in ipairs(ontop.parts) do
-		if pair[1].Parent then
-			pair[1].LocalTransparencyModifier = 0
-		end
-	end
-	if ontop.gui then
-		ontop.gui:Destroy()
-	end
-	ontop.gui = nil
-	ontop.camera = nil
-	ontop.character = nil
-	ontop.dirty = false
-	table.clear(ontop.parts)
-end
-
-local function counterpart(character, clone, part)
-	local chain = {}
-	local current = part
-	while current and current ~= character do
-		table.insert(chain, 1, current.Name)
-		current = current.Parent
-	end
-	local target = clone
-	for _, name in ipairs(chain) do
-		target = target and target:FindFirstChild(name)
-	end
-	return target
-end
-
-local function ontopbuild(character)
-	ontopclear()
-	if not character:FindFirstChild("HumanoidRootPart") then
-		return
-	end
-	local archivable = character.Archivable
-	character.Archivable = true
-	local ok, clone = pcall(function()
-		return character:Clone()
-	end)
-	character.Archivable = archivable
-	if not ok or not clone then
-		return
-	end
-	for _, object in ipairs(character:GetDescendants()) do
-		if object:IsA("BasePart") then
-			local other = counterpart(character, clone, object)
-			if other and other:IsA("BasePart") then
-				other.Anchored = true
-				other.CanCollide = false
-				other.CanTouch = false
-				other.CanQuery = false
-				other.CastShadow = false
-				table.insert(ontop.parts, {object, other})
-			end
-		end
-	end
-	for _, object in ipairs(clone:GetDescendants()) do
-		if object:IsA("Highlight") or object:IsA("Sound") or object:IsA("BaseScript") or object:IsA("BillboardGui") or object:IsA("Humanoid") then
-			object:Destroy()
-		end
-	end
-	local gui = create("ScreenGui", {Name = randomname(), ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 2}, env.guiparent or coregui)
-	local viewport = create("ViewportFrame", {Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, Ambient = lighting.Ambient}, gui)
-	local camera = create("Camera", {}, viewport)
-	viewport.CurrentCamera = camera
-	clone.Parent = viewport
-	ontop.gui = gui
-	ontop.camera = camera
-	ontop.character = character
-	ontop.built = os.clock()
-	ontop.connection = character.DescendantAdded:Connect(function(object)
-		if object:IsA("BasePart") or object:IsA("Accessory") then
-			ontop.dirty = true
-		end
-	end)
-end
-
-local function ontopstep()
-	local character = player.Character
-	local camera = workspace.CurrentCamera
-	if not (state.floweryontop and state.flowery and character and camera) then
-		if ontop.gui or ontop.connection then
-			ontopclear()
-		end
-		return
-	end
-	local now = os.clock()
-	if ontop.character ~= character or (ontop.dirty and now - ontop.built > 0.4) then
-		if now - ontop.attempt >= 0.5 then
-			ontop.attempt = now
-			ontopbuild(character)
-		end
-	end
-	if not ontop.gui then
-		return
-	end
-	ontop.camera.CFrame = camera.CFrame
-	ontop.camera.FieldOfView = camera.FieldOfView
-	for _, pair in ipairs(ontop.parts) do
-		local real = pair[1]
-		pair[2].CFrame = real.CFrame
-		if real.LocalTransparencyModifier ~= 1 then
-			real.LocalTransparencyModifier = 1
-		end
-	end
-end
-
 local function setflowery(on)
 	if fun.sound then
 		fun.sound:Destroy()
@@ -899,9 +785,6 @@ local function setflowery(on)
 	if fun.highlight then
 		fun.highlight:Destroy()
 		fun.highlight = nil
-	end
-	if not on then
-		ontopclear()
 	end
 	if on then
 		fun.sound = create("Sound", {SoundId = "rbxassetid://119514747036826", Volume = 1, Looped = true}, soundservice)
@@ -1008,7 +891,6 @@ local function renderstep(delta)
 	end
 	espstep(delta)
 	funstep(delta)
-	ontopstep()
 end
 
 local renderkey = randomname()
@@ -1120,33 +1002,29 @@ toggles.flowery = maketoggle(scroll, "flowery effect", 21, false, function(on)
 	setflowery(on)
 end)
 
-toggles.floweryontop = maketoggle(scroll, "flowery body on top", 22, false, function(on)
-	state.floweryontop = on
-end)
-
-toggles.killfx = maketoggle(scroll, "kill effect", 23, false, function(on)
+toggles.killfx = maketoggle(scroll, "kill effect", 22, false, function(on)
 	state.killfx = on
 	setkill(on)
 end)
 
-lists.kill = makelist(scroll, 24, function()
+lists.kill = makelist(scroll, 23, function()
 	return fun.killstyle
 end, function(name)
 	fun.killstyle = name
 end)
 
-toggles.deathfx = maketoggle(scroll, "death effect", 25, false, function(on)
+toggles.deathfx = maketoggle(scroll, "death effect", 24, false, function(on)
 	state.deathfx = on
 	setdeath(on)
 end)
 
-lists.death = makelist(scroll, 26, function()
+lists.death = makelist(scroll, 25, function()
 	return fun.deathstyle
 end, function(name)
 	fun.deathstyle = name
 end)
 
-toggles.respawnfx = maketoggle(scroll, "respawn assembly", 27, false, function(on)
+toggles.respawnfx = maketoggle(scroll, "respawn assembly", 26, false, function(on)
 	state.respawnfx = on
 	setrespawn(on)
 end)
@@ -1157,7 +1035,6 @@ local function alloff()
 	state.noshadows = false
 	state.damage = false
 	state.flowery = false
-	state.floweryontop = false
 	state.killfx = false
 	state.deathfx = false
 	state.respawnfx = false
@@ -1178,7 +1055,7 @@ function module.reset()
 	toggles.esphealth.set(settings.esphealth)
 	toggles.espdistance.set(settings.espdistance)
 	toggles.espnpcs.set(false)
-	for _, name in ipairs({"fullbright", "nofog", "noshadows", "damage", "flowery", "floweryontop", "killfx", "deathfx", "respawnfx"}) do
+	for _, name in ipairs({"fullbright", "nofog", "noshadows", "damage", "flowery", "killfx", "deathfx", "respawnfx"}) do
 		toggles[name].set(false)
 	end
 end
