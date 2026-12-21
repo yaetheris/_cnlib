@@ -580,7 +580,7 @@ local fun = {
 	hue = 0,
 	ghostlife = 0.8,
 	ghostreach = 0.5,
-	ghostoffset = 0.6,
+	ghostoffset = 0.25,
 	moveparts = {},
 	movecframes = {},
 	spawntimer = 0,
@@ -920,15 +920,15 @@ local function funstep(delta)
 					fun.highlight:Destroy()
 				end
 				fun.highlight = create("Highlight", {
-					FillTransparency = 0.65,
-					OutlineTransparency = 0,
+					FillTransparency = 0.99,
+					OutlineTransparency = 0.5,
 					DepthMode = Enum.HighlightDepthMode.AlwaysOnTop,
 					Adornee = character,
 				}, character)
 			end
 			local color = Color3.fromHSV(fun.hue, 0.85, 1)
 			fun.highlight.FillColor = color
-			fun.highlight.OutlineColor = Color3.fromHSV((fun.hue + 0.5) % 1, 0.85, 1)
+			fun.highlight.OutlineColor = color
 			fun.spawntimer = fun.spawntimer + delta
 			if fun.spawntimer >= 0.07 then
 				fun.spawntimer = 0
@@ -949,7 +949,7 @@ local function funstep(delta)
 			count = count + 1
 			moveparts[count] = item.part
 			movecframes[count] = item.start + item.back * (fun.ghostreach * age)
-			item.part.Transparency = 0.3 + 0.7 * age
+			item.part.Transparency = 0.5 + 0.5 * age
 		end
 	end
 	if count > 0 then
