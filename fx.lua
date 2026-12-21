@@ -579,7 +579,7 @@ local fun = {
 	assemblies = {},
 	hue = 0,
 	ghostlife = 0.8,
-	ghostreach = 4,
+	ghostreach = 1.5,
 	moveparts = {},
 	movecframes = {},
 	spawntimer = 0,
@@ -609,16 +609,16 @@ styles["dark dissolve"] = function(character)
 			ghost.Material = Enum.Material.SmoothPlastic
 			ghost.Transparency = 0
 			ghost.Parent = fxfolder
-			local direction = part.Position - center
-			if direction.Magnitude < 0.2 then
-				direction = Vector3.new(math.random() - 0.5, 0.4, math.random() - 0.5)
+			local direction = Vector3.new(math.random() - 0.5, math.random() - 0.3, math.random() - 0.5)
+			if direction.Magnitude < 0.1 then
+				direction = Vector3.new(0, 1, 0)
 			end
 			table.insert(items, {
 				ghost = ghost,
 				start = part.CFrame,
 				direction = direction.Unit,
-				spin = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 3,
-				reach = 4 + math.random() * 5,
+				spin = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 8,
+				reach = 3 + math.random() * 5,
 			})
 			hidepart(part, saved)
 		end
@@ -967,9 +967,10 @@ local function funstep(delta)
 			table.remove(fun.dissolves, index)
 		else
 			local eased = 1 - (1 - progress) ^ 2
+			local smooth = progress * progress * (3 - 2 * progress)
 			for _, item in ipairs(effect.items) do
 				local position = item.start.Position + item.direction * item.reach * eased + Vector3.new(0, 1.5 * eased, 0)
-				local rotation = CFrame.Angles(item.spin.X * eased, item.spin.Y * eased, item.spin.Z * eased)
+				local rotation = CFrame.Angles(item.spin.X * smooth, item.spin.Y * smooth, item.spin.Z * smooth)
 				item.ghost.CFrame = CFrame.new(position) * rotation * item.start.Rotation
 				item.ghost.Transparency = progress ^ 1.6
 			end
