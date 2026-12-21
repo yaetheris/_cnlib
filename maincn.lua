@@ -1,5 +1,5 @@
 local g = getgenv and getgenv() or _G
-local ver = "6.2"
+local ver = "6.3"
 local ui = {}
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
@@ -1819,17 +1819,19 @@ end)
 
 do
 	local lastrelease = 0
-	local lastpoll = 0
 	local hooked = setmetatable({}, {__mode = "k"})
 
 	local function release(current)
+		if not current.Parent or current.Health <= 0 then
+			return
+		end
 		local now = os.clock()
-		if now - lastrelease < 0.5 then
+		if now - lastrelease < 1 then
 			return
 		end
 		lastrelease = now
 		local seat = current.SeatPart
-		local root = current.Parent and current.Parent:FindFirstChild("HumanoidRootPart")
+		local root = current.Parent:FindFirstChild("HumanoidRootPart")
 		if seat then
 			for _, child in ipairs(seat:GetChildren()) do
 				if child.Name == "SeatWeld" then
@@ -1845,9 +1847,7 @@ do
 			end
 		end
 		current.Sit = false
-		if seat then
-			current:ChangeState(Enum.HumanoidStateType.Jumping)
-		end
+		current.Jump = true
 	end
 
 	local function hook(current)
@@ -1856,14 +1856,19 @@ do
 		end
 		hooked[current] = true
 		current:SetStateEnabled(Enum.HumanoidStateType.Seated, not settings.antiseat)
-		current:GetPropertyChangedSignal("Sit"):Connect(function()
-			if settings.antiseat and current.Sit then
-				current.Sit = false
+		current.Seated:Connect(function(active)
+			if active and settings.antiseat then
+				task.defer(release, current)
 			end
 		end)
 		current:GetPropertyChangedSignal("SeatPart"):Connect(function()
 			if settings.antiseat and current.SeatPart then
 				task.defer(release, current)
+			end
+		end)
+		current:GetPropertyChangedSignal("Sit"):Connect(function()
+			if settings.antiseat and current.Sit and current.Health > 0 then
+				current.Sit = false
 			end
 		end)
 	end
@@ -1886,23 +1891,10 @@ do
 		end
 	end))
 
-	table.insert(connections, runservice.Heartbeat:Connect(function()
-		if not settings.antiseat then
-			return
-		end
-		local now = os.clock()
-		if now - lastpoll < 0.4 then
-			return
-		end
-		lastpoll = now
-		local current = humanoid()
-		if current then
-			hook(current)
-			if current.SeatPart then
-				release(current)
-			end
-		end
-	end))
+	local current = humanoid()
+	if current then
+		hook(current)
+	end
 end
 
 ui.antiseattoggle = maketoggle(playerscroll, "anti-seat", 11, settings.antiseat, function(state)
