@@ -580,6 +580,7 @@ local fun = {
 	hue = 0,
 	ghostlife = 0.8,
 	ghostreach = 1.5,
+	ghostoffset = 0.6,
 	moveparts = {},
 	movecframes = {},
 	spawntimer = 0,
@@ -769,6 +770,7 @@ local function spawnghosts(character)
 			ghost.Material = Enum.Material.Neon
 			ghost.Color = color
 			ghost.Transparency = 0.3
+			ghost.CFrame = ghost.CFrame + back * fun.ghostoffset
 			ghost.Parent = fxfolder
 			table.insert(fun.ghosts, {part = ghost, born = now, start = ghost.CFrame, back = back})
 		end
@@ -944,10 +946,9 @@ local function funstep(delta)
 			item.part:Destroy()
 			table.remove(fun.ghosts, index)
 		else
-			local eased = 1 - (1 - age) ^ 2
 			count = count + 1
 			moveparts[count] = item.part
-			movecframes[count] = item.start + item.back * (fun.ghostreach * eased)
+			movecframes[count] = item.start + item.back * (fun.ghostreach * age)
 			item.part.Transparency = 0.3 + 0.7 * age
 		end
 	end
