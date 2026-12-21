@@ -747,24 +747,16 @@ local function setrespawn(on)
 	end
 end
 
-local function spawnghosts(char)
-	local col = Color3.fromHSV(fun.hue, 0.85, 1)
-	local root = char:FindFirstChild("HumanoidRootPart")
-	for _, p in ipairs(bodyparts(char)) do
-		local g = makeghost(p)
-		if g then
-			g.Material = Enum.Material.Neon
-			g.Color = col
-			g.Transparency = 0.72
-			if root then
-				local dir = p.Position - root.Position
-				local flat = Vector3.new(dir.X, 0, dir.Z)
-				if flat.Magnitude > 0.05 then
-					g.CFrame = p.CFrame + flat.Unit * 0.45
-				end
-			end
-			g.Parent = fxfolder
-			table.insert(fun.ghosts, {part = g, born = os.clock()})
+local function spawnghosts(character)
+	local color = Color3.fromHSV(fun.hue, 0.85, 1)
+	for _, part in ipairs(bodyparts(character)) do
+		local ghost = makeghost(part)
+		if ghost then
+			ghost.Material = Enum.Material.Neon
+			ghost.Color = color
+			ghost.Transparency = 0.45
+			ghost.Parent = fxfolder
+			table.insert(fun.ghosts, {part = ghost, born = os.clock()})
 		end
 	end
 end
