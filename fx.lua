@@ -578,6 +578,10 @@ local fun = {
 	dissolves = {},
 	assemblies = {},
 	hue = 0,
+	ghostlife = 0.8,
+	ghostreach = 4,
+	moveparts = {},
+	movecframes = {},
 	spawntimer = 0,
 	sound = nil,
 	highlight = nil,
@@ -749,6 +753,16 @@ end
 
 local function spawnghosts(character)
 	local color = Color3.fromHSV(fun.hue, 0.85, 1)
+	local back = Vector3.new(0, 0, 1)
+	local root = character:FindFirstChild("HumanoidRootPart")
+	if root then
+		local look = root.CFrame.LookVector
+		local flat = Vector3.new(look.X, 0, look.Z)
+		if flat.Magnitude > 0.01 then
+			back = -flat.Unit
+		end
+	end
+	local now = os.clock()
 	for _, part in ipairs(bodyparts(character)) do
 		local ghost = makeghost(part)
 		if ghost then
@@ -756,7 +770,7 @@ local function spawnghosts(character)
 			ghost.Color = color
 			ghost.Transparency = 0.3
 			ghost.Parent = fxfolder
-			table.insert(fun.ghosts, {part = ghost, born = os.clock()})
+			table.insert(fun.ghosts, {part = ghost, born = now, start = ghost.CFrame, back = back})
 		end
 	end
 end
@@ -920,15 +934,27 @@ local function funstep(delta)
 			end
 		end
 	end
+	local moveparts = fun.moveparts
+	local movecframes = fun.movecframes
+	local count = 0
 	for index = #fun.ghosts, 1, -1 do
 		local item = fun.ghosts[index]
-		local age = (now - item.born) / 0.5
+		local age = (now - item.born) / fun.ghostlife
 		if age >= 1 or not item.part.Parent then
 			item.part:Destroy()
 			table.remove(fun.ghosts, index)
 		else
+			local eased = 1 - (1 - age) ^ 2
+			count = count + 1
+			moveparts[count] = item.part
+			movecframes[count] = item.start + item.back * (fun.ghostreach * eased)
 			item.part.Transparency = 0.3 + 0.7 * age
 		end
+	end
+	if count > 0 then
+		workspace:BulkMoveTo(moveparts, movecframes, Enum.BulkMoveMode.FireCFrameChanged)
+		table.clear(moveparts)
+		table.clear(movecframes)
 	end
 	for index = #fun.dissolves, 1, -1 do
 		local effect = fun.dissolves[index]
