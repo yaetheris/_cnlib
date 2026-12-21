@@ -24,12 +24,32 @@ local debris = game:GetService("Debris")
 local coregui = game:GetService("CoreGui")
 
 local player = players.LocalPlayer
-local version = "1"
+local version = "2"
 local module = {version = version}
 local toggles = {}
 local lists = {}
-local state = {fullbright = false, nofog = false, noshadows = false, damage = false, flowery = false, killfx = false, deathfx = false, respawnfx = false}
+local state = {fullbright = false, nofog = false, noshadows = false, damage = false, flowery = false, killfx = false, deathfx = false, respawnfx = false, bodytop = false}
 local stopped = false
+
+local http = game:GetService("HttpService")
+local savefile = "crimson_lib_visuals.json"
+local persist = {fullbright = true, nofog = true, noshadows = true, damage = true, killfx = true, deathfx = true, respawnfx = true, bodytop = true}
+local saved = {}
+
+if isfile and readfile and isfile(savefile) then
+	local ok, data = pcall(function()
+		return http:JSONDecode(readfile(savefile))
+	end)
+	if ok and type(data) == "table" then
+		saved = data
+	end
+end
+
+for name in pairs(persist) do
+	if settings["fx_" .. name] == true then
+		state[name] = true
+	end
+end
 
 local fxfolder = create("Folder", {Name = randomname()}, workspace)
 local espfolder = create("Folder", {Name = randomname()}, env.guiparent or coregui)
@@ -239,7 +259,7 @@ local function refreshtexts()
 		entry.highlight.FillColor = color
 		entry.highlight.OutlineColor = color
 		local namecolor = color:Lerp(white, 0.45)
-		local name = entry.plr and entry.plr.DisplayName or entry.model.Name
+		local name = entry.plr and entry.plr.Name or entry.model.Name
 		local lines = {'<font color="#' .. namecolor:ToHex() .. '"><b>' .. escape(name) .. "</b></font>"}
 		if settings.esphealth and hum then
 			local maxhealth = hum.MaxHealth
@@ -321,6 +341,12 @@ local function espstep(delta)
 	end
 	if settings.espline then
 		drawlines()
+		esp.linesshown = true
+	elseif esp.linesshown then
+		esp.linesshown = false
+		for _, entry in ipairs(esp.list) do
+			entry.line.Visible = false
+		end
 	end
 end
 
@@ -577,6 +603,7 @@ local fun = {
 	ghosts = {},
 	dissolves = {},
 	assemblies = {},
+	hidden = setmetatable({}, {__mode = "k"}),
 	hue = 0,
 	ghostlife = 0.8,
 	ghostreach = 0.5,
@@ -593,6 +620,17 @@ local fun = {
 	respawnhook = nil,
 }
 
+local function hidepermanent(part)
+	fun.hidden[part] = part.Transparency
+	part.Transparency = 1
+	for _, child in ipairs(part:GetChildren()) do
+		if child:IsA("Decal") or child:IsA("Texture") then
+			fun.hidden[child] = child.Transparency
+			child.Transparency = 1
+		end
+	end
+end
+
 local styles = {}
 
 styles["dark dissolve"] = function(character)
@@ -602,7 +640,6 @@ styles["dark dissolve"] = function(character)
 	end
 	local center = root.Position
 	local items = {}
-	local saved = {}
 	for _, part in ipairs(bodyparts(character)) do
 		local ghost = makeghost(part)
 		if ghost then
@@ -621,11 +658,27 @@ styles["dark dissolve"] = function(character)
 				spin = Vector3.new(math.random() - 0.5, math.random() - 0.5, math.random() - 0.5) * 8,
 				reach = 3 + math.random() * 5,
 			})
-			hidepart(part, saved)
+			hidepermanent(part)
 		end
 	end
 	playsoundat(center, "rbxassetid://10209303", 1)
-	table.insert(fun.dissolves, {items = items, saved = saved, born = os.clock(), duration = 2.8})
+	table.insert(fun.dissolves, {items = items, born = os.clock(), duration = 2.8})
+end
+
+if styles[settings.fx_killstyle] then
+	fun.killstyle = settings.fx_killstyle
+end
+if styles[settings.fx_deathstyle] then
+	fun.deathstyle = settings.fx_deathstyle
+end
+
+local function persistsave()
+	for name in pairs(persist) do
+		settings["fx_" .. name] = state[name]
+	end
+	settings.fx_killstyle = fun.killstyle
+	settings.fx_deathstyle = fun.deathstyle
+	savecfg(settings)
 end
 
 local function stylenames()
@@ -777,6 +830,101 @@ local function spawnghosts(character)
 	end
 end
 
+local top = {gui = nil, viewport = nil, camera = nil, model = nil, pairs = {}, source = nil, connection = nil, dirty = false, stamp = 0}
+
+local function destroytop()
+	if top.connection then
+		top.connection:Disconnect()
+		top.connection = nil
+	end
+	if top.model then
+		top.model:Destroy()
+		top.model = nil
+	end
+	table.clear(top.pairs)
+	top.source = nil
+end
+
+local function buildtop(character)
+	destroytop()
+	character.Archivable = true
+	local ok, copy = pcall(function()
+		return character:Clone()
+	end)
+	if not ok or not copy then
+		return
+	end
+	local originals = character:GetDescendants()
+	local copies = copy:GetDescendants()
+	for index, object in ipairs(originals) do
+		local twin = copies[index]
+		if object:IsA("BasePart") and twin and twin:IsA("BasePart") and twin.Name == object.Name then
+			twin.Anchored = true
+			twin.CanCollide = false
+			twin.CanTouch = false
+			twin.CanQuery = false
+			table.insert(top.pairs, {source = object, copy = twin})
+		end
+	end
+	for _, object in ipairs(copy:GetDescendants()) do
+		if object:IsA("LuaSourceContainer") or object:IsA("Sound") or object:IsA("Animator") or object:IsA("Highlight") then
+			object:Destroy()
+		elseif object:IsA("Humanoid") then
+			object.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+		end
+	end
+	copy.Parent = top.viewport
+	top.model = copy
+	top.source = character
+	top.connection = character.DescendantAdded:Connect(function()
+		top.dirty = true
+	end)
+end
+
+local function settop(on)
+	destroytop()
+	if top.gui then
+		top.gui:Destroy()
+		top.gui = nil
+		top.viewport = nil
+		top.camera = nil
+	end
+	if on then
+		top.gui = create("ScreenGui", {Name = randomname(), ResetOnSpawn = false, IgnoreGuiInset = true, DisplayOrder = 2}, env.guiparent or coregui)
+		top.viewport = create("ViewportFrame", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Ambient = Color3.fromRGB(190, 190, 190),
+			LightColor = Color3.fromRGB(255, 255, 255),
+			LightDirection = Vector3.new(-0.5, -1, -0.6),
+		}, top.gui)
+		top.camera = create("Camera", {}, top.viewport)
+		top.viewport.CurrentCamera = top.camera
+	end
+end
+
+local function toplayer(now)
+	local camera = workspace.CurrentCamera
+	local character = player.Character
+	if not top.viewport or not camera or not character then
+		return
+	end
+	if top.source ~= character or (top.dirty and now - top.stamp > 0.4) then
+		top.dirty = false
+		top.stamp = now
+		buildtop(character)
+	end
+	top.camera.CFrame = camera.CFrame
+	top.camera.FieldOfView = camera.FieldOfView
+	local root = character:FindFirstChild("HumanoidRootPart")
+	top.viewport.Visible = root ~= nil and (camera.CFrame.Position - root.Position).Magnitude > 3
+	for _, item in ipairs(top.pairs) do
+		if item.source.Parent then
+			item.copy.CFrame = item.source.CFrame
+		end
+	end
+end
+
 local function setflowery(on)
 	if fun.sound then
 		fun.sound:Destroy()
@@ -819,6 +967,18 @@ local function funstep(delta)
 			end
 		end
 	end
+	if state.bodytop then
+		toplayer(now)
+	end
+	for part in pairs(fun.hidden) do
+		if part.Parent then
+			if part.Transparency < 1 then
+				part.Transparency = 1
+			end
+		else
+			fun.hidden[part] = nil
+		end
+	end
 	local moveparts = fun.moveparts
 	local movecframes = fun.movecframes
 	local count = 0
@@ -847,7 +1007,6 @@ local function funstep(delta)
 			for _, item in ipairs(effect.items) do
 				item.ghost:Destroy()
 			end
-			restoresaved(effect.saved)
 			table.remove(fun.dissolves, index)
 		else
 			local eased = 1 - (1 - progress) ^ 2
@@ -933,6 +1092,35 @@ local function makelist(parent, order, getvalue, setvalue)
 	return container
 end
 
+local actions = {
+	fullbright = function()
+		worldchanged()
+	end,
+	nofog = function()
+		worldchanged()
+	end,
+	noshadows = function(on)
+		shadowsoff(on)
+		worldchanged()
+	end,
+	damage = setdamage,
+	flowery = setflowery,
+	killfx = setkill,
+	deathfx = setdeath,
+	respawnfx = setrespawn,
+	bodytop = settop,
+}
+
+local function bind(name, label, order)
+	toggles[name] = maketoggle(scroll, label, order, state[name], function(on)
+		state[name] = on
+		actions[name](on)
+		if persist[name] then
+			persistsave()
+		end
+	end)
+end
+
 makeheader(scroll, "esp", 1)
 
 toggles.esp = maketoggle(scroll, "esp", 2, settings.esp, function(on)
@@ -973,91 +1161,61 @@ create("TextLabel", {
 }, toggles.espnpcs.row)
 
 makeheader(scroll, "world", 10)
-
-toggles.fullbright = maketoggle(scroll, "fullbright", 11, false, function(on)
-	state.fullbright = on
-	worldchanged()
-end)
-
-toggles.nofog = maketoggle(scroll, "no fog", 12, false, function(on)
-	state.nofog = on
-	worldchanged()
-end)
-
-toggles.noshadows = maketoggle(scroll, "no shadows", 13, false, function(on)
-	state.noshadows = on
-	shadowsoff(on)
-	worldchanged()
-end)
-
-toggles.damage = maketoggle(scroll, "damage indicator", 14, false, function(on)
-	state.damage = on
-	setdamage(on)
-end)
+bind("fullbright", "fullbright", 11)
+bind("nofog", "no fog", 12)
+bind("noshadows", "no shadows", 13)
+bind("damage", "damage indicator", 14)
+bind("bodytop", "body on top", 15)
 
 makeheader(scroll, "fun effects", 20)
-
-toggles.flowery = maketoggle(scroll, "flowery effect", 21, false, function(on)
-	state.flowery = on
-	setflowery(on)
-end)
-
-toggles.killfx = maketoggle(scroll, "kill effect", 22, false, function(on)
-	state.killfx = on
-	setkill(on)
-end)
+bind("flowery", "flowery effect", 21)
+bind("killfx", "kill effect", 22)
 
 lists.kill = makelist(scroll, 23, function()
 	return fun.killstyle
 end, function(name)
 	fun.killstyle = name
+	persistsave()
 end)
 
-toggles.deathfx = maketoggle(scroll, "death effect", 24, false, function(on)
-	state.deathfx = on
-	setdeath(on)
-end)
+bind("deathfx", "death effect", 24)
 
 lists.death = makelist(scroll, 25, function()
 	return fun.deathstyle
 end, function(name)
 	fun.deathstyle = name
+	persistsave()
 end)
 
-toggles.respawnfx = maketoggle(scroll, "respawn assembly", 26, false, function(on)
-	state.respawnfx = on
-	setrespawn(on)
-end)
+bind("respawnfx", "respawn assembly", 26)
+
+for name, action in pairs(actions) do
+	if state[name] then
+		action(true)
+	end
+end
 
 local function alloff()
-	state.fullbright = false
-	state.nofog = false
-	state.noshadows = false
-	state.damage = false
-	state.flowery = false
-	state.killfx = false
-	state.deathfx = false
-	state.respawnfx = false
+	for name, action in pairs(actions) do
+		state[name] = false
+		action(false)
+	end
 	setnpcs(false)
-	shadowsoff(false)
-	worldchanged()
-	setdamage(false)
-	setflowery(false)
-	setkill(false)
-	setdeath(false)
-	setrespawn(false)
 end
 
 function module.reset()
 	alloff()
+	fun.killstyle = "dark dissolve"
+	fun.deathstyle = "dark dissolve"
 	toggles.esp.set(false)
 	toggles.espline.set(settings.espline)
 	toggles.esphealth.set(settings.esphealth)
 	toggles.espdistance.set(settings.espdistance)
 	toggles.espnpcs.set(false)
-	for _, name in ipairs({"fullbright", "nofog", "noshadows", "damage", "flowery", "killfx", "deathfx", "respawnfx"}) do
+	for name in pairs(actions) do
 		toggles[name].set(false)
 	end
+	persistsave()
 end
 
 function module.shutdown()
@@ -1074,8 +1232,12 @@ function module.shutdown()
 	for _, effect in ipairs(fun.assemblies) do
 		restoresaved(effect.saved)
 	end
-	for _, effect in ipairs(fun.dissolves) do
-		restoresaved(effect.saved)
+	for part, original in pairs(fun.hidden) do
+		if part.Parent then
+			pcall(function()
+				part.Transparency = original
+			end)
+		end
 	end
 	clearesp()
 	for _, folder in ipairs({espfolder, fxfolder, damagegui}) do
