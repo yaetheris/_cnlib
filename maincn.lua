@@ -1,5 +1,5 @@
 local g = getgenv and getgenv() or _G
-local ver = "6.1"
+local ver = "6.2"
 local ui = {}
 
 if g.cl_sys and type(g.cl_sys.exit) == "function" then
@@ -207,6 +207,16 @@ local settings = {
 	espdistance = false,
 	buttonx = -1,
 	buttony = 0.5,
+	fx_fullbright = false,
+    fx_nofog = false,
+	fx_noshadows = false,
+	fx_damage = false,
+	fx_killfx = false,
+	fx_deathfx = false,
+	fx_respawnfx = false,
+	fx_bodytop = false,
+	fx_killstyle = "dark dissolve",
+	fx_deathstyle = "dark dissolve",
 }
 
 local width = 720
@@ -2009,7 +2019,7 @@ local visualsscroll = makescroll("visuals")
 pages.visuals = visualsscroll
 
 do
-	local visualsurl = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/fx.lua"
+	local visualsurl = "https://raw.githubusercontent.com/yaetheris/_cnlib/refs/heads/main/_content/fx.lua"
 	local ok, result = pcall(function()
 		local code = game:HttpGet(visualsurl .. "?t=" .. os.time())
 		return loadstring(code)({
